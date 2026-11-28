@@ -101,12 +101,15 @@ impl IdentitySize {
     }
 
     /// The monogram letters' font size in px (`.t3-mono--xs { font-size:
-    /// 0.5rem }`, `.t3-mono { 0.625rem }` for sm, `--md` 0.6875rem, `--lg` 1rem).
+    /// 0.5rem }`, `.t3-mono { 0.625rem }` for sm, `--md` 0.6875rem, `--lg` 1rem),
+    /// none under 12px where its tile holds two letters at 12: the boards'
+    /// "No text under 12px" (`.t3-mono--sm { font-size: 12px }`) for sm and md.
+    /// The xs tile, 16px, keeps 0.5rem: the boards grow it to 20px to hold
+    /// 12px letters, which changes every row it sits in.
     pub const fn monogram_font(self) -> f32 {
         match self {
             Self::Xs => 8.,
-            Self::Sm => 10.,
-            Self::Md => 11.,
+            Self::Sm | Self::Md => 12.,
             Self::Lg => 16.,
         }
     }
@@ -1272,7 +1275,7 @@ mod tests {
         assert_eq!(IdentitySize::ALL.map(|s| s.px()), [16., 20., 24., 40.]);
         assert_eq!(
             IdentitySize::ALL.map(|s| s.monogram_font()),
-            [8., 10., 11., 16.]
+            [8., 12., 12., 16.]
         );
         assert_eq!(BadgeSize::Md.geometry(), (24., 8.));
         assert_eq!(BadgeSize::Sm.geometry(), (20., 4.));
