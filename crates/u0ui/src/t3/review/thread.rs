@@ -193,6 +193,28 @@ impl RenderOnce for ChatHeader {
         let ring = focus_visible(&focus, window);
         let on_rename = self.on_rename.clone();
         let secondary = color(ColorRole::TextSecondary);
+        // Inline, the title keeps [`TITLE_FLOOR`] (or its whole width, when
+        // shorter) as the bar narrows, and what follows it is cut instead.
+        let floor = self.inline.then(|| {
+            let run = gpui_kit::TextRun {
+                len: self.title.len(),
+                font: crate::typography::font(crate::tokens::FontFamilyKey::Sans, 600),
+                color: color(ColorRole::TextPrimary),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let width = window
+                .text_system()
+                .shape_line(
+                    self.title.clone(),
+                    window.rem_size() * (14. / 16.),
+                    &[run],
+                    None,
+                )
+                .width;
+            title_floor(width, window.rem_size())
+        });
         // `.t3-chathead-title { 14px 600; ellipsis; cursor: text }`.
         let title = sans(press(title_id, &focus), 14., 600)
             .self_start()
@@ -228,9 +250,15 @@ impl RenderOnce for ChatHeader {
                 )
             })
             .when_some(self.branch.clone(), |d, b| {
-                d.child(
+                // In a toolbar the branch reads as the words around it
+                // (u0's `TitleBar`: label-01, not code).
+                let face = if self.inline {
+                    sans(div(), 12., 400)
+                } else {
                     mono(div(), 12., 400)
-                        .flex()
+                };
+                d.child(
+                    face.flex()
                         .flex_none()
                         .items_center()
                         .gap(rem(4.))
@@ -268,8 +296,10 @@ impl RenderOnce for ChatHeader {
             .gap(rem(16.))
             .map(|d| {
                 if self.inline {
-                    // `.t3-chathead--inline { flex: 1 1 auto; min-width: 0; padding-left: 0; no border }`.
-                    d.flex_1().min_w_0()
+                    // `.t3-chathead--inline { min-width: 0; padding-left: 0; no border }`,
+                    // as wide as what it says, so what the toolbar puts
+                    // after it (a menu's caret) sits beside it.
+                    d.flex_initial().min_w_0().overflow_hidden()
                 } else {
                     d.min_h(rem(48.))
                         .pt(rem(4.))
@@ -288,17 +318,21 @@ impl RenderOnce for ChatHeader {
                 // the title and the meta `flex: 0 1 auto`).
                 div()
                     .flex()
-                    .flex_1()
                     .min_w_0()
                     .map(|d| {
                         if self.inline {
-                            d.flex_row().items_center().gap(rem(12.))
+                            d.flex_initial().flex_row().items_center().gap(rem(12.))
                         } else {
                             d.flex_col().gap(px(2.))
                         }
                     })
-                    .child(title.when(self.inline, |t| t.flex_shrink_1().self_center()))
-                    .child(sub_line.when(self.inline, |l| l.flex_shrink_1())),
+                    .when(!self.inline, |d| d.flex_1())
+                    .child(title.when_some(floor, |t, floor| {
+                        t.flex_shrink_1().min_w(floor).self_center()
+                    }))
+                    // Its chips keep their widths: a tag cut to a sliver
+                    // says nothing.
+                    .child(sub_line.when(self.inline, |l| l.flex_none())),
             )
             .child(
                 div()
@@ -310,6 +344,15 @@ impl RenderOnce for ChatHeader {
                     .children(layout),
             )
     }
+}
+
+/// The least an inline header's title narrows to, 160px at a 16px rem.
+const TITLE_FLOOR: f32 = 160.;
+
+/// How narrow a title `width` wide may get: [`TITLE_FLOOR`], or all of it
+/// when it is shorter.
+fn title_floor(width: gpui_kit::Pixels, rem_size: gpui_kit::Pixels) -> gpui_kit::Pixels {
+    width.min(rem_size * (TITLE_FLOOR / 16.)).ceil()
 }
 
 // ── BranchToolbar ────────────────────────────────────────────────────────
@@ -1527,6 +1570,15 @@ mod tests {
         assert_eq!(h.status_label, None);
         let h = h.status_label("需要你");
         assert_eq!(h.status_label.as_deref(), Some("需要你"));
+    }
+
+    #[test]
+    fn an_inline_title_keeps_160px_or_its_whole_width_when_shorter() {
+        let rem = px(16.);
+        assert_eq!(title_floor(px(400.), rem), px(160.));
+        assert_eq!(title_floor(px(90.4), rem), px(91.));
+        // At 200% zoom the floor doubles with the text.
+        assert_eq!(title_floor(px(800.), px(32.)), px(320.));
     }
 
     #[test]
