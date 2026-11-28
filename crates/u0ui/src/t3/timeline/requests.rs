@@ -925,6 +925,17 @@ impl PlanStep {
     }
 }
 
+/// A step's ink, whether it is struck through and whether its title is
+/// semibold: the reference's (`b { font-weight: 600 }`) for a step that
+/// does not say where it stands; else the checklist's, semibold only while
+/// it is being done.
+fn step_look(status: Option<PlanStatus>) -> (Option<gpui_kit::Hsla>, bool, bool) {
+    status.map_or((None, false, true), |st| {
+        let (ink, _, struck, bold) = st.look();
+        (Some(ink), struck, bold)
+    })
+}
+
 /// `ProposedPlanCard`'s strings.
 #[derive(Clone)]
 pub struct PlanTexts {
@@ -1083,10 +1094,7 @@ impl RenderOnce for ProposedPlanCard {
                 };
                 div().absolute().left_0().top(px(2.)).child(mark)
             });
-            let (ink, struck) = step.status.map_or((None, false), |st| {
-                let (ink, _, struck, _) = st.look();
-                (Some(ink), struck)
-            });
+            let (ink, struck, bold) = step_look(step.status);
             div()
                 .relative()
                 .flex()
@@ -1101,7 +1109,11 @@ impl RenderOnce for ProposedPlanCard {
                         .flex()
                         .flex_col()
                         .min_w_0()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(step.title))
+                        .child(
+                            div()
+                                .when(bold, |d| d.font_weight(FontWeight::SEMIBOLD))
+                                .child(step.title),
+                        )
                         .when_some(step.detail, |this, d| {
                             this.child(div().text_color(color(ColorRole::TextSecondary)).child(d))
                         }),
@@ -1315,6 +1327,21 @@ mod tests {
         // A done step is struck through, as the checklist draws it.
         crate::theme::tests_set(CarbonTheme::White);
         assert!(PlanStatus::Done.look().2);
+    }
+
+    #[test]
+    fn only_the_step_being_done_is_semibold_once_steps_say_where_they_stand() {
+        crate::theme::tests_set(CarbonTheme::White);
+        assert!(step_look(None).2);
+        assert!(step_look(Some(PlanStatus::InProgress)).2);
+        for st in [PlanStatus::Pending, PlanStatus::Done, PlanStatus::Skipped] {
+            assert!(!step_look(Some(st)).2, "{st:?}");
+        }
+        // Done reads in text-secondary, struck through.
+        assert_eq!(
+            step_look(Some(PlanStatus::Done)),
+            (Some(color(ColorRole::TextSecondary)), true, false)
+        );
     }
 
     fn questions() -> Vec<InputQuestion> {
