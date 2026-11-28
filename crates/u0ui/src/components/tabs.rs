@@ -35,6 +35,10 @@
 //!   label and its indicator begin at the card's content edge, as the
 //!   panel's content does. The panel stays a tab stop with its focus
 //!   outline; the first tab's focus ring lies 2px into the card's padding.
+//!   Line tabs laid flush are ruled across the card under the list
+//!   (`.np-card .cds--tabs { box-shadow: inset 0 -1px 0
+//!   var(--border-subtle-01) }`): one 1px `border-subtle-01` line from the
+//!   first tab to the card's content edge, under each tab's indicator.
 //! - **Motion**: `transition: color 70ms, border 70ms, background-color 70ms`
 //!   (productive standard) on every tab.
 use super::{form::inset_outline, overlay::rem};
@@ -371,7 +375,8 @@ impl Tabs {
 
     /// Lay the tabs flush with a card already padded: the panel without
     /// `.cds--tab-content`'s padding, the first tab without padding before
-    /// its label (see the module docs). Default false.
+    /// its label, and line tabs ruled across the card (see the module
+    /// docs). Default false.
     pub fn flush(mut self, flush: bool) -> Self {
         self.flush = flush;
         self
@@ -605,16 +610,45 @@ impl RenderOnce for Tabs {
             .w_full()
             .child(
                 div()
+                    .relative()
                     .when_some(automatic, |this, on_key| this.capture_key_down(on_key))
+                    // Under the tabs, the rule across the card
+                    // (`.np-card .cds--tabs { box-shadow: inset 0 -1px 0
+                    // var(--border-subtle-01) }`), drawn first so each
+                    // tab's indicator lies over it.
+                    .when(ruled(flush, variant), |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom_0()
+                                .h(px(1.))
+                                .bg(color(ColorRole::BorderSubtle01)),
+                        )
+                    })
                     .child(list),
             )
             .children(panel)
     }
 }
 
+/// Whether the list is ruled across under its tabs: line tabs laid flush
+/// in a card (`.np-card .cds--tabs`).
+fn ruled(flush: bool, variant: TabsVariant) -> bool {
+    flush && variant == TabsVariant::Line
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_line_tabs_laid_flush_are_ruled_across_the_card() {
+        assert!(ruled(true, TabsVariant::Line));
+        assert!(!ruled(false, TabsVariant::Line));
+        assert!(!ruled(true, TabsVariant::Contained));
+    }
 
     #[test]
     fn automatic_activation_moves_like_kit_focus() {
