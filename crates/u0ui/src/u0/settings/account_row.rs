@@ -21,8 +21,8 @@ use crate::{
     u0::{rows as row, rows::StateTone},
 };
 use gpui_kit::{
-    App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div,
-    prelude::FluentBuilder as _,
+    AnyElement, App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled,
+    Window, div, prelude::FluentBuilder as _,
 };
 use std::rc::Rc;
 
@@ -148,6 +148,7 @@ pub struct AccountRow {
     on_replace: Option<Handler>,
     on_open: Option<Handler>,
     on_remove: Option<Handler>,
+    mark: Option<AnyElement>,
 }
 
 impl AccountRow {
@@ -165,7 +166,15 @@ impl AccountRow {
             on_replace: None,
             on_open: None,
             on_remove: None,
+            mark: None,
         }
+    }
+
+    /// The forge's mark, drawn by the host (a brand logo), in the disc's
+    /// place: 2rem square, the mark centred in it.
+    pub fn mark(mut self, mark: impl IntoElement) -> Self {
+        self.mark = Some(mark.into_any_element());
+        self
     }
 
     /// The forge's name (`forge`, default "GitHub").
@@ -272,23 +281,38 @@ impl RenderOnce for AccountRow {
             self.on_remove.clone(),
         ));
         let on_replace = self.on_replace.clone();
+        let mark_none = self.mark.is_none();
+        let action = self.action();
 
+        let mark = self.mark.map(|m| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(rem(32.))
+                .child(m)
+                .into_any_element()
+        });
         row::frame()
-            .child(
-                // `.g-acct-av { width: 2rem; height: 2rem; background:
-                // var(--layer-accent-01); font-size: 0.75rem; font-weight: 600;
-                // border-radius: 50% }`.
-                sans(div(), 12., 600)
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(rem(32.))
-                    .rounded_full()
-                    .bg(color(ColorRole::LayerAccent01))
-                    .text_color(color(ColorRole::TextPrimary))
-                    .child(disc),
-            )
+            .when_some(mark, |this, m| this.child(m))
+            .when(mark_none, |this| {
+                this.child(
+                    // `.g-acct-av { width: 2rem; height: 2rem; background:
+                    // var(--layer-accent-01); font-size: 0.75rem; font-weight: 600;
+                    // border-radius: 50% }`.
+                    sans(div(), 12., 600)
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(rem(32.))
+                        .rounded_full()
+                        .bg(color(ColorRole::LayerAccent01))
+                        .text_color(color(ColorRole::TextPrimary))
+                        .child(disc),
+                )
+            })
             .child(row::slrow_main(
                 row::title(color(ColorRole::TextPrimary))
                     .child(row::title_text(self.login.clone()))
@@ -303,7 +327,7 @@ impl RenderOnce for AccountRow {
             ))
             .child(row::state_text(tone, (self.texts.state)(self.token)))
             .child(row::tail(
-                Button::new((id.clone(), "action"), self.action())
+                Button::new((id.clone(), "action"), action)
                     .variant(ButtonVariant::Ghost)
                     .size(ButtonSize::Sm)
                     .when_some(on_replace, |b, f| b.on_click(move |_, w, cx| f(w, cx))),

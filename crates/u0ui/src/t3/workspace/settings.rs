@@ -447,6 +447,7 @@ pub struct SettingsSection {
     description: Option<SharedString>,
     action: Option<AnyElement>,
     children: Vec<AnyElement>,
+    divided: bool,
 }
 
 impl SettingsSection {
@@ -457,7 +458,16 @@ impl SettingsSection {
             description: None,
             action: None,
             children: Vec::new(),
+            divided: true,
         }
+    }
+
+    /// Whether a quiet rule parts its rows (`.t3-srow + .t3-srow`, the
+    /// default). A settings dialog's sections (`SRow` boards) part them
+    /// by their 16px padding alone: `false`.
+    pub fn divided(mut self, divided: bool) -> Self {
+        self.divided = divided;
+        self
     }
 
     /// The description (`description`).
@@ -481,9 +491,10 @@ impl ParentElement for SettingsSection {
 
 impl RenderOnce for SettingsSection {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let divided = self.divided;
         let rows = self.children.into_iter().enumerate().map(|(i, row)| {
             // `.t3-srow + .t3-srow { box-shadow: inset 0 1px 0 var(--border-subtle-00) }`.
-            div().relative().child(row).when(i > 0, |this| {
+            div().relative().child(row).when(divided && i > 0, |this| {
                 this.child(
                     div()
                         .absolute()

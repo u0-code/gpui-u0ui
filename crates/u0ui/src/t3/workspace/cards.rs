@@ -168,10 +168,11 @@ pub struct ProviderInstanceCard {
     status: ProviderStatus,
     account: Option<SharedString>,
     version: Option<SharedString>,
-    models: usize,
+    models: Option<usize>,
     env: Option<SharedString>,
     login_command: Option<SharedString>,
     primary: bool,
+    mark: Option<AnyElement>,
     texts: ProviderCardTexts,
     on_more: Option<Handler>,
     on_run: Option<Handler>,
@@ -193,10 +194,11 @@ impl ProviderInstanceCard {
             status: ProviderStatus::Ready,
             account: None,
             version: None,
-            models: 0,
+            models: None,
             env: None,
             login_command: None,
             primary: false,
+            mark: None,
             texts: ProviderCardTexts::default(),
             on_more: None,
             on_run: None,
@@ -223,9 +225,17 @@ impl ProviderInstanceCard {
         self
     }
 
-    /// Available models (`models`).
+    /// Available models (`models`); without it, no Models line: an app
+    /// that does not know them says nothing rather than "0 available".
     pub fn models(mut self, models: usize) -> Self {
-        self.models = models;
+        self.models = Some(models);
+        self
+    }
+
+    /// The agent's mark, drawn by the host (its own logo), in place of
+    /// the [`ProviderIcon`] of `provider`.
+    pub fn mark(mut self, mark: impl IntoElement) -> Self {
+        self.mark = Some(mark.into_any_element());
         self
     }
 
@@ -342,7 +352,12 @@ impl RenderOnce for ProviderInstanceCard {
             .flex_row()
             .items_center()
             .gap(rem(12.))
-            .child(ProviderIcon::new(self.provider.clone()).size(IdentitySize::Lg))
+            .child(match self.mark {
+                Some(mark) => div().flex_none().child(mark).into_any_element(),
+                None => ProviderIcon::new(self.provider.clone())
+                    .size(IdentitySize::Lg)
+                    .into_any_element(),
+            })
             .child(
                 // `.t3-provcard-title { display: flex; flex: 1; flex-direction: column; min-width: 0 }`,
                 // `b { font-size: 1rem; font-weight: 600 }`.
@@ -372,7 +387,9 @@ impl RenderOnce for ProviderInstanceCard {
         if let Some(a) = self.account.clone() {
             pairs.push((texts.account.clone(), a));
         }
-        pairs.push((texts.models.clone(), (texts.available)(self.models)));
+        if let Some(n) = self.models {
+            pairs.push((texts.models.clone(), (texts.available)(n)));
+        }
         if let Some(e) = self.env.clone() {
             pairs.push((texts.endpoint.clone(), e));
         }
@@ -464,7 +481,7 @@ impl RenderOnce for ProviderInstanceCard {
             .p(rem(16.))
             .bg(color(ColorRole::Layer01))
             .child(head)
-            .child(key_values(pairs))
+            .when(!pairs.is_empty(), |this| this.child(key_values(pairs)))
             .children(diagnostic)
     }
 }

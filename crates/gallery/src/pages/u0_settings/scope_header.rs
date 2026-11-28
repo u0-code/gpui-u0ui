@@ -81,5 +81,15 @@ impl Render for Page {
             .hint("Pick a project from the menu to see the override note")
             .config(config)
             .example(controls::block("Reference preview", reference()))
+            .example(controls::block(
+                "Atop a settings page (page, aside)",
+                div().w(rems(45.)).max_w_full().child(
+                    ScopeHeader::new("scope-page")
+                        .page(true)
+                        .projects(PROJECTS)
+                        .aside("carbon-ui overrides Auto-settle days")
+                        .on_aside(|_, _| {}),
+                ),
+            ))
     }
 }

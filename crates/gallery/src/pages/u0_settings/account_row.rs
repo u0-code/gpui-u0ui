@@ -123,5 +123,14 @@ impl Render for Page {
             .hint("The ⋮ menu opens Open / Replace token / Remove account")
             .config(config)
             .example(controls::block("Reference preview", reference()))
+            .example(controls::block(
+                "The forge's mark in the disc's place",
+                div().w_full().child(
+                    AccountRow::new("acct-mark", "yuxiaxue")
+                        .host("github.com · gh CLI")
+                        .token(TokenState::Cli)
+                        .mark(Icon::carbon(CarbonIcon::Branch).size_length(gpui_kit::px(20.))),
+                ),
+            ))
     }
 }

@@ -141,6 +141,17 @@ impl Render for HeaderPage {
                 div().w_full().child(reference_header("ref-head")),
             ))
             .example(controls::block("WorkspaceBreadcrumb on its own", crumbs))
+            .example(controls::block(
+                "In a settings dialog (settings)",
+                div().w_full().child(
+                    WorkspacePageHeader::new("settings-head", "Threads")
+                        .description(
+                            "How threads are named, when they settle, and when they pause. \
+                             A project can override any of them.",
+                        )
+                        .settings(true),
+                ),
+            ))
     }
 }
 
