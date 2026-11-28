@@ -388,10 +388,13 @@ impl RenderOnce for UserInputCard {
             }
         };
 
-        let head_text = if count > 1 {
-            (texts.progress)(i + 1, count)
+        // Of several questions, which this is heads the card as a caption,
+        // under the question it asks (u0's `ThreadQuestions`); one alone is
+        // headed by the card's title.
+        let head = if count > 1 {
+            card::sub((texts.progress)(i + 1, count)).text_color(color(ColorRole::TextHelper))
         } else {
-            self.title.clone().unwrap_or_else(|| texts.title.clone())
+            card::head_title(self.title.clone().unwrap_or_else(|| texts.title.clone()))
         };
         let mut options: Vec<AnyElement> = Vec::new();
         for (k, option) in question.options.iter().enumerate() {
@@ -636,15 +639,21 @@ impl RenderOnce for UserInputCard {
                 card::head()
                     .child(card::head_icon(
                         CarbonIcon::Help,
-                        color(ColorRole::IconPrimary),
+                        color(if count > 1 {
+                            ColorRole::IconSecondary
+                        } else {
+                            ColorRole::IconPrimary
+                        }),
                     ))
-                    .child(card::head_title(head_text)),
+                    .child(head),
             )
-            // `.t3-input-q { font-size: 1rem; line-height: 1.5 }`.
+            // `.t3-input-q { font-size: 1rem; line-height: 1.5 }`, set as
+            // `heading-02` (16/24, 600): the question is what the card asks.
             .child(
                 div()
                     .text_size(rem(16.))
                     .line_height(rem(24.))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(question.question.clone()),
             )
             // `.t3-input-opts { display: flex; flex-direction: column; gap: 1px }`.
