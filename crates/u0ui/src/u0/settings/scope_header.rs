@@ -21,8 +21,8 @@ use crate::{
     u0::rows as row,
 };
 use gpui_kit::{
-    App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div,
-    prelude::FluentBuilder as _,
+    App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, SharedString,
+    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _,
 };
 use std::rc::Rc;
 
@@ -51,6 +51,7 @@ impl Default for ScopeHeaderTexts {
 }
 
 type ScopeHandler = Rc<dyn Fn(Option<SharedString>, &mut Window, &mut App)>;
+type AsideHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The "Applying to" bar. See the module docs.
 #[derive(IntoElement)]
@@ -60,6 +61,9 @@ pub struct ScopeHeader {
     projects: Vec<SharedString>,
     texts: ScopeHeaderTexts,
     on_scope_change: Option<ScopeHandler>,
+    aside: Option<SharedString>,
+    on_aside: Option<AsideHandler>,
+    page: bool,
 }
 
 impl ScopeHeader {
@@ -71,7 +75,30 @@ impl ScopeHeader {
             projects: Vec::new(),
             texts: ScopeHeaderTexts::default(),
             on_scope_change: None,
+            aside: None,
+            on_aside: None,
+            page: false,
         }
+    }
+
+    /// Words at the bar's end (`.g-scope-aside`): what holds otherwise,
+    /// such as which projects override a setting here.
+    pub fn aside(mut self, aside: impl Into<SharedString>) -> Self {
+        self.aside = Some(aside.into());
+        self
+    }
+
+    /// The aside pressed: it is a link then (`.g-scope-aside--link`).
+    pub fn on_aside(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_aside = Some(Rc::new(f));
+        self
+    }
+
+    /// The bar atop a settings page (`.g-scope { padding-left: 20px;
+    /// padding-right: 20px }`): on the 20px inset its rows are drawn on.
+    pub fn page(mut self, page: bool) -> Self {
+        self.page = page;
+        self
     }
 
     /// The scope (`scope`): `None` for `'global'`, or a project name.
@@ -137,7 +164,8 @@ impl RenderOnce for ScopeHeader {
             .items_center()
             .gap(tokens::SPACING_03)
             .py(tokens::SPACING_03)
-            .px(tokens::SPACING_04)
+            .when(!self.page, |this| this.px(tokens::SPACING_04))
+            .when(self.page, |this| this.px(rem(20.)))
             .bg(color(ColorRole::Layer01))
             .border_b_1()
             .border_color(color(ColorRole::BorderSubtle01))
@@ -150,6 +178,29 @@ impl RenderOnce for ScopeHeader {
                     .size(DropdownMenuSize::Sm)
                     .items(items),
             )
+            .when_some(self.aside.clone(), |this, aside| {
+                // `.g-scope-aside { margin-left: auto; font-size: 12px;
+                // line-height: 16px; color: var(--text-secondary) }`,
+                // `--link { color: var(--link-primary) }`.
+                let link = self.on_aside.clone();
+                this.child(
+                    div()
+                        .id((self.id.clone(), "aside"))
+                        .ml_auto()
+                        .line_height(rem(16.))
+                        .text_color(color(if link.is_some() {
+                            ColorRole::LinkPrimary
+                        } else {
+                            ColorRole::TextSecondary
+                        }))
+                        .when_some(link, |this, f| {
+                            this.cursor_pointer()
+                                .hover(|s| s.text_color(color(ColorRole::LinkPrimaryHover)))
+                                .on_click(move |_, w, cx| f(w, cx))
+                        })
+                        .child(aside),
+                )
+            })
             .when_some(self.scope.clone(), |this, scope| {
                 // `.g-scope-note { flex-basis: 100%; display: flex; align-items:
                 // center; gap: var(--spacing-02); color: var(--text-secondary) }`,

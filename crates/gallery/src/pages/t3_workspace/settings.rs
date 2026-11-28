@@ -345,10 +345,28 @@ impl Render for ProviderPage {
                     .status(ProviderStatus::Error)
                     .models(0),
             );
+        // An app's own mark, and no Models line where the models are not known.
+        let marked = div().w(px(560.)).max_w_full().child(
+            ProviderInstanceCard::new("prov-mark", "Antigravity", "Antigravity")
+                .version("0.6.0")
+                .mark(
+                    div()
+                        .size(px(32.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(color(ColorRole::LayerAccent01))
+                        .child(Icon::carbon(CarbonIcon::Bot).size_length(px(20.))),
+                ),
+        );
         Body::new()
             .playground(div().w(px(560.)).max_w_full().child(live))
             .config(config)
             .example(controls::block("Reference preview", reference))
+            .example(controls::block(
+                "A mark of the app's, models unknown",
+                marked,
+            ))
     }
 }
 
@@ -615,6 +633,16 @@ impl Render for RowPage {
             .example(controls::block(
                 "Reference preview",
                 settings_reference("srow-ref"),
+            ))
+            .example(controls::block(
+                "In a settings dialog (divided: false)",
+                div().w_full().child(
+                    SettingsSection::new("Replies")
+                        .description("How agents answer.")
+                        .divided(false)
+                        .child(SettingsRow::new("undiv-1", "Response streaming"))
+                        .child(SettingsRow::new("undiv-2", "Ask before git push")),
+                ),
             ))
     }
 }

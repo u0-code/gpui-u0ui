@@ -144,7 +144,8 @@ impl RenderOnce for WorkspaceBreadcrumb {
 /// optional breadcrumb, then a row with the 28/36 title and its
 /// `text-secondary` description on the left and the actions (1px apart)
 /// bottom-aligned on the right; 16px block padding over a
-/// `border-subtle-01` bottom rule.
+/// `border-subtle-01` bottom rule. In a settings dialog
+/// ([`WorkspacePageHeader::settings`]) it is a page's head instead.
 #[derive(IntoElement)]
 pub struct WorkspacePageHeader {
     id: ElementId,
@@ -152,6 +153,7 @@ pub struct WorkspacePageHeader {
     title: SharedString,
     description: Option<SharedString>,
     actions: Vec<AnyElement>,
+    settings: bool,
 }
 
 impl WorkspacePageHeader {
@@ -163,7 +165,18 @@ impl WorkspacePageHeader {
             title: title.into(),
             description: None,
             actions: Vec::new(),
+            settings: false,
         }
+    }
+
+    /// The head of a page in a settings dialog (`body:has(.u0-setside)
+    /// .t3-pagehead`): no padding, rule or breadcrumb; a 24/32 title, the
+    /// description 8px under it on 20px lines, held to 40rem; and 16px
+    /// taken back under it (`margin-bottom: calc(-1 * spacing-05)`), so the
+    /// page's first block follows closer than its blocks follow each other.
+    pub fn settings(mut self, settings: bool) -> Self {
+        self.settings = settings;
+        self
     }
 
     /// The breadcrumb (`crumbs`).
@@ -187,27 +200,41 @@ impl WorkspacePageHeader {
 
 impl RenderOnce for WorkspacePageHeader {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        // `.t3-pagehead-title { font-size: 1.75rem; line-height: 1.28572; font-weight: 400 }`.
-        let title = sans(div(), 28., 400)
-            .text_color(color(ColorRole::TextPrimary))
-            .child(self.title);
+        let settings = self.settings;
+        // `.t3-pagehead-title { font-size: 1.75rem; line-height: 1.28572; font-weight: 400 }`;
+        // in settings `{ font-size: 1.5rem; line-height: 2rem }`.
+        let title = if settings {
+            sans(div(), 24., 400).line_height(rem(32.))
+        } else {
+            sans(div(), 28., 400)
+        }
+        .text_color(color(ColorRole::TextPrimary))
+        .child(self.title);
         // `.t3-pagehead-desc { margin: var(--spacing-02) 0 0; font-size: 0.875rem;
-        // color: var(--text-secondary) }`.
+        // color: var(--text-secondary) }`; in settings `{ margin-top:
+        // spacing-03; line-height: 1.25rem; max-width: 40rem }`.
         let description = self.description.map(|d| {
             sans(div(), 14., 400)
-                .mt(rem(4.))
+                .when(settings, |this| {
+                    this.mt(rem(8.)).line_height(rem(20.)).max_w(rem(640.))
+                })
+                .when(!settings, |this| this.mt(rem(4.)))
                 .text_color(color(ColorRole::TextSecondary))
                 .child(d)
         });
         div()
             .flex()
             .flex_col()
-            .gap(rem(8.))
-            .py(rem(16.))
-            .border_b_1()
-            .border_color(color(ColorRole::BorderSubtle01))
+            .when(settings, |this| this.mb(rem(-16.)))
+            .when(!settings, |this| {
+                this.gap(rem(8.))
+                    .py(rem(16.))
+                    .border_b_1()
+                    .border_color(color(ColorRole::BorderSubtle01))
+            })
             .children(
                 self.crumbs
+                    .filter(|_| !settings)
                     .map(|c| WorkspaceBreadcrumb::new((self.id.clone(), "crumbs"), c)),
             )
             .child(
