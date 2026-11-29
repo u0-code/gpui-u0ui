@@ -443,7 +443,7 @@ impl Default for MergeTexts {
 type MethodHandler = Rc<dyn Fn(MergeMethod, &mut Window, &mut App)>;
 
 /// The merge box (`.t3-merge` on `layer-01` with a 3px start bar): green
-/// "Ready to merge" or the yellow blocking reason, then the merge button
+/// "Ready to merge" or the yellow/red blocking reason, then the merge button
 /// (primary; secondary and disabled while blocked) and, 1px apart, the
 /// method menu (Squash / Merge commit / Rebase, Enable auto-merge).
 #[derive(IntoElement)]
@@ -451,6 +451,9 @@ pub struct MergeControls {
     id: ElementId,
     method: MergeMethod,
     blocked: Option<SharedString>,
+    error_accent: bool,
+    stacked: bool,
+    frameless: bool,
     on_merge: Option<Handler>,
     on_method: Option<MethodHandler>,
     on_auto_merge: Option<Handler>,
@@ -464,11 +467,32 @@ impl MergeControls {
             id: id.into(),
             method: MergeMethod::Squash,
             blocked: None,
+            error_accent: false,
+            stacked: false,
+            frameless: false,
             on_merge: None,
             on_method: None,
             on_auto_merge: None,
             texts: MergeTexts::default(),
         }
+    }
+
+    /// Paint the blocked status bar and icon in `support-error` (hard check/review block).
+    pub fn error_accent(mut self, error: bool) -> Self {
+        self.error_accent = error;
+        self
+    }
+
+    /// Stack status above full-width actions (`PullRequestDetail.dc.html` `.prd-aside .t3-merge`).
+    pub fn stacked(mut self, stacked: bool) -> Self {
+        self.stacked = stacked;
+        self
+    }
+
+    /// Omit the `layer-01` fill and 3px start bar when wrapped inside `.prd-mergebox`.
+    pub fn frameless(mut self, frameless: bool) -> Self {
+        self.frameless = frameless;
+        self
     }
 
     /// The merge method (default squash).
@@ -512,12 +536,20 @@ impl RenderOnce for MergeControls {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let id = self.id.clone();
         let blocked = self.blocked.is_some();
+        let error_accent = blocked && self.error_accent;
+        let stacked = self.stacked;
+        let frameless = self.frameless;
         let kind = if blocked {
             ButtonVariant::Secondary
         } else {
             ButtonVariant::Primary
         };
-        let status_icon = if blocked {
+        let status_icon = if error_accent {
+            Icon::carbon(CarbonIcon::WarningAltFilled)
+                .size_length(rem(16.))
+                .color(color(ColorRole::SupportError))
+                .into_any_element()
+        } else if blocked {
             crate::t3::base::warning_glyph(16.).into_any_element()
         } else {
             Icon::carbon(CarbonIcon::CheckmarkFilled)
@@ -541,34 +573,79 @@ impl RenderOnce for MergeControls {
         if let Some(f) = on_method {
             radio = radio.on_select_item(move |i, w, cx| f(MergeMethod::ALL[i], w, cx));
         }
-        let mut auto = MenuItem::item(self.texts.auto_merge.clone());
-        if let Some(f) = on_auto {
-            auto = auto.on_select(move |w, cx| f(w, cx));
+        let has_auto = on_auto.is_some();
+        let mut menu =
+            crate::t3::shell::IconMenu::new((id.clone(), "menu"), self.texts.menu.clone())
+                .variant(kind)
+                .size(ButtonSize::Md)
+                .disabled(blocked)
+                .item(radio);
+        if has_auto || !stacked {
+            let mut auto = MenuItem::item(self.texts.auto_merge.clone());
+            if let Some(f) = on_auto {
+                auto = auto.on_select(move |w, cx| f(w, cx));
+            }
+            menu = menu.item(MenuItem::divider()).item(auto);
         }
+        let mut merge_btn = Button::new((id.clone(), "merge"), self.method.label())
+            .variant(kind)
+            .size(ButtonSize::Md)
+            .disabled(blocked)
+            .full_width(stacked)
+            .when_some(on_merge, |b, f| b.on_click(move |_, w, cx| f(w, cx)));
+        if !stacked {
+            merge_btn = merge_btn.icon(CarbonIcon::Merge);
+        }
+        let bar_role = if error_accent {
+            ColorRole::SupportError
+        } else if blocked {
+            ColorRole::SupportWarning
+        } else {
+            ColorRole::SupportSuccess
+        };
         sans(div(), 14., 400)
-            .id(id.clone())
+            .id(id)
             .relative()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
+            .map(|d| {
+                if stacked {
+                    d.flex_col()
+                        .items_stretch()
+                        .p(rem(16.))
+                        .when(frameless, |x| x.pb(rem(4.)))
+                } else {
+                    d.flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .py(rem(12.))
+                        .pr(rem(12.))
+                        .pl(rem(16.))
+                }
+            })
             .gap(rem(12.))
-            .py(rem(12.))
-            .pr(rem(12.))
-            .pl(rem(16.))
-            .bg(color(ColorRole::Layer01))
-            .child(start_bar(color(if blocked {
-                ColorRole::SupportWarning
-            } else {
-                ColorRole::SupportSuccess
-            })))
+            .when(!frameless, |d| {
+                d.bg(color(ColorRole::Layer01))
+                    .child(start_bar(color(bar_role)))
+            })
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    .map(|d| {
+                        if stacked {
+                            d.items_start()
+                        } else {
+                            d.items_center()
+                        }
+                    })
                     .gap(rem(8.))
+                    .line_height(rem(20.))
                     .text_color(color(ColorRole::TextPrimary))
-                    .child(div().flex_none().child(status_icon))
+                    .child(
+                        div()
+                            .flex_none()
+                            .when(stacked, |d| d.mt(px(2.)))
+                            .child(status_icon),
+                    )
                     .child(
                         self.blocked
                             .clone()
@@ -579,23 +656,12 @@ impl RenderOnce for MergeControls {
                 div()
                     .flex()
                     .gap(px(1.))
-                    .child(
-                        Button::new((id.clone(), "merge"), self.method.label())
-                            .variant(kind)
-                            .size(ButtonSize::Md)
-                            .icon(CarbonIcon::Merge)
-                            .disabled(blocked)
-                            .when_some(on_merge, |b, f| b.on_click(move |_, w, cx| f(w, cx))),
-                    )
-                    .child(
-                        crate::t3::shell::IconMenu::new((id, "menu"), self.texts.menu.clone())
-                            .variant(kind)
-                            .size(ButtonSize::Md)
-                            .disabled(blocked)
-                            .item(radio)
-                            .item(MenuItem::divider())
-                            .item(auto),
-                    ),
+                    .child(if stacked {
+                        div().flex_1().min_w_0().child(merge_btn).into_any_element()
+                    } else {
+                        merge_btn.into_any_element()
+                    })
+                    .child(menu),
             )
     }
 }

@@ -289,29 +289,50 @@ impl ReviewDecision {
 #[derive(IntoElement, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReviewDecisionBadge {
     decision: ReviewDecision,
+    neutral_text: bool,
 }
 
 impl ReviewDecisionBadge {
     /// A badge.
     pub fn new(decision: ReviewDecision) -> Self {
-        Self { decision }
+        Self {
+            decision,
+            neutral_text: false,
+        }
+    }
+
+    /// Keep the 12px label in `text-secondary` while the icon carries the status color
+    /// (`PullRequests.dc.html`: "status colours never carry small text").
+    pub fn neutral_text(mut self, neutral: bool) -> Self {
+        self.neutral_text = neutral;
+        self
     }
 }
 
 impl RenderOnce for ReviewDecisionBadge {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let ink = self.decision.ink();
+        let (icon_ink, text_ink) = if self.neutral_text {
+            let icon_role = match self.decision {
+                ReviewDecision::Approved => ColorRole::SupportSuccess,
+                ReviewDecision::Changes => ColorRole::SupportError,
+                ReviewDecision::Awaiting => ColorRole::IconSecondary,
+            };
+            (color(icon_role), color(ColorRole::TextSecondary))
+        } else {
+            let ink = self.decision.ink();
+            (ink, ink)
+        };
         sans(div(), 12., 400)
             .flex()
             .flex_none()
             .items_center()
             .gap(rem(4.))
             .whitespace_nowrap()
-            .text_color(ink)
+            .text_color(text_ink)
             .child(
                 Icon::carbon(self.decision.icon())
                     .size_length(rem(12.))
-                    .color(ink),
+                    .color(icon_ink),
             )
             .child(self.decision.label())
     }
@@ -431,6 +452,7 @@ pub struct PullRequestRow {
     selected: bool,
     divided: bool,
     show_avatar: bool,
+    aligned_side: bool,
     on_click: Option<Handler>,
 }
 
@@ -459,6 +481,7 @@ impl PullRequestRow {
             selected: false,
             divided: true,
             show_avatar: true,
+            aligned_side: false,
             on_click: None,
         }
     }
@@ -569,6 +592,13 @@ impl PullRequestRow {
         self
     }
 
+    /// Use `PullRequests.dc.html`'s fixed-width right-aligned side columns (`128 / 16 / 32 / 76`)
+    /// and `68px` min-height centered row geometry.
+    pub fn aligned_side(mut self, aligned: bool) -> Self {
+        self.aligned_side = aligned;
+        self
+    }
+
     /// Activation (click, Enter, Space).
     pub fn on_click(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Rc::new(f));
@@ -641,46 +671,120 @@ impl RenderOnce for PullRequestRow {
                     .child(format!("{} \u{2192} {}", self.head, self.base)),
             )
             .child(meta_item().child(self.time.clone()));
-        let side = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(rem(12.))
-            .when(self.conflict, |this| {
-                // `.t3-conflict { 12px; text-primary } svg { fill: support-warning }`.
-                this.child(
-                    craft::titled(
-                        sans(div(), 12., 400),
-                        "conflict",
-                        self.conflict_title.clone(),
+        let aligned = self.aligned_side;
+        let side = if aligned {
+            // `PullRequests.dc.html`: `grid-template-columns: auto 128px 16px 32px 76px;
+            // column-gap: 12px; align-items: center; justify-items: end`.
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(rem(12.))
+                .when(self.conflict, |this| {
+                    this.child(
+                        craft::titled(
+                            sans(div(), 12., 400),
+                            "conflict",
+                            self.conflict_title.clone(),
+                        )
+                        .flex()
+                        .items_center()
+                        .gap(rem(4.))
+                        .text_color(color(ColorRole::TextPrimary))
+                        .child(
+                            Icon::carbon(CarbonIcon::WarningAltFilled)
+                                .size_length(rem(14.))
+                                .color(color(ColorRole::SupportWarning)),
+                        )
+                        .child(self.conflict_label.clone()),
                     )
-                    .flex()
-                    .items_center()
-                    .gap(rem(4.))
-                    .text_color(color(ColorRole::TextPrimary))
-                    .child(
-                        Icon::carbon(CarbonIcon::WarningAltFilled)
-                            .size_length(rem(14.))
-                            .color(color(ColorRole::SupportWarning)),
-                    )
-                    .child(self.conflict_label.clone()),
+                })
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .justify_end()
+                        .w(rem(128.))
+                        .when_some(self.review, |s, r| {
+                            s.child(ReviewDecisionBadge::new(r).neutral_text(true))
+                        }),
                 )
-            })
-            .when_some(self.review, |this, r| {
-                this.child(ReviewDecisionBadge::new(r))
-            })
-            .when_some(self.checks, |this, c| this.child(ChecksGlyph::new(c)))
-            .when_some(self.comments.filter(|n| *n > 0), |this, n| {
-                this.child(icon_count(CarbonIcon::Chat, n.to_string()))
-            })
-            .when_some(self.stat, |this, (a, r)| this.child(DiffStat::new(a, r)));
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .justify_end()
+                        .w(rem(16.))
+                        .when_some(self.checks, |s, c| s.child(ChecksGlyph::new(c))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .justify_end()
+                        .w(rem(32.))
+                        .when_some(self.comments.filter(|n| *n > 0), |s, n| {
+                            s.child(icon_count(CarbonIcon::Chat, n.to_string()))
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .justify_end()
+                        .w(rem(76.))
+                        .when_some(self.stat, |s, (a, r)| s.child(DiffStat::new(a, r))),
+                )
+        } else {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(rem(12.))
+                .when(self.conflict, |this| {
+                    // `.t3-conflict { 12px; text-primary } svg { fill: support-warning }`.
+                    this.child(
+                        craft::titled(
+                            sans(div(), 12., 400),
+                            "conflict",
+                            self.conflict_title.clone(),
+                        )
+                        .flex()
+                        .items_center()
+                        .gap(rem(4.))
+                        .text_color(color(ColorRole::TextPrimary))
+                        .child(
+                            Icon::carbon(CarbonIcon::WarningAltFilled)
+                                .size_length(rem(14.))
+                                .color(color(ColorRole::SupportWarning)),
+                        )
+                        .child(self.conflict_label.clone()),
+                    )
+                })
+                .when_some(self.review, |this, r| {
+                    this.child(ReviewDecisionBadge::new(r))
+                })
+                .when_some(self.checks, |this, c| this.child(ChecksGlyph::new(c)))
+                .when_some(self.comments.filter(|n| *n > 0), |this, n| {
+                    this.child(icon_count(CarbonIcon::Chat, n.to_string()))
+                })
+                .when_some(self.stat, |this, (a, r)| this.child(DiffStat::new(a, r)))
+        };
         press(id, &focus)
             .accessibility_label(self.title.clone())
             .w_full()
-            .items_start()
+            .map(|d| {
+                if aligned {
+                    d.items_center()
+                        .min_h(rem(68.))
+                        .pl(rem(16.))
+                        .pr(rem(8.))
+                        .py(rem(14.))
+                } else {
+                    d.items_start().px(rem(16.)).py(rem(12.))
+                }
+            })
             .gap(rem(12.))
-            .px(rem(16.))
-            .py(rem(12.))
             .when(self.divided, |this| {
                 this.border_b_1()
                     .border_color(color(ColorRole::BorderSubtle01))
@@ -698,6 +802,7 @@ impl RenderOnce for PullRequestRow {
             // `.t3-prrow > .t3-prglyph { margin-top: 2px }`.
             .child(
                 div()
+                    .when(aligned, |d| d.self_start())
                     .mt(px(2.))
                     .child(PullRequestStateGlyph::new(self.state)),
             )
@@ -1130,6 +1235,7 @@ pub struct GuideRail {
     id: ElementId,
     stops: Vec<GuideStop>,
     current: usize,
+    card_style: bool,
     on_select: Option<IndexHandler>,
     files_label: SharedString,
 }
@@ -1141,9 +1247,17 @@ impl GuideRail {
             id: id.into(),
             stops: Vec::new(),
             current: 0,
+            card_style: false,
             on_select: None,
             files_label: "files".into(),
         }
+    }
+
+    /// Full-width card layout (`PullRequestDetail.dc.html`): 3px `border-interactive`
+    /// bar on the current stop and a 1px `border-strong-01` ring on upcoming bullets.
+    pub fn card_style(mut self, card_style: bool) -> Self {
+        self.card_style = card_style;
+        self
     }
 
     /// The stops.
@@ -1174,6 +1288,7 @@ impl GuideRail {
 impl RenderOnce for GuideRail {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let n = self.stops.len();
+        let card_style = self.card_style;
         let rows: Vec<AnyElement> = self
             .stops
             .iter()
@@ -1183,7 +1298,14 @@ impl RenderOnce for GuideRail {
                 let row_id = craft::sub(&self.id, "stop", i);
                 let focus = focus_handle(&row_id, window, cx);
                 let ring = focus_visible(&focus, window);
-                let (fill, ink) = state.bullet();
+                let (fill, ink) = if card_style && state == StopState::Ahead {
+                    (
+                        gpui_kit::transparent_black(),
+                        color(ColorRole::TextSecondary),
+                    )
+                } else {
+                    state.bullet()
+                };
                 let on_select = self.on_select.clone();
                 let bullet = sans(div(), 12., 400)
                     .flex()
@@ -1193,6 +1315,9 @@ impl RenderOnce for GuideRail {
                     .size(rem(20.))
                     .rounded_full()
                     .bg(fill)
+                    .when(card_style && state == StopState::Ahead, |b| {
+                        b.border_1().border_color(color(ColorRole::BorderStrong01))
+                    })
                     .text_color(ink)
                     .map(|this| match state {
                         StopState::Done => this.child(
@@ -1215,6 +1340,9 @@ impl RenderOnce for GuideRail {
                     }))
                     .when(state == StopState::Current, |this| {
                         this.bg(color(ColorRole::LayerSelected01))
+                            .when(card_style, |t| {
+                                t.child(start_bar(color(ColorRole::BorderInteractive)))
+                            })
                     })
                     .hover(|s| s.bg(color(ColorRole::LayerHover01)))
                     .when_some(on_select, |this, f| {
@@ -1254,8 +1382,13 @@ impl RenderOnce for GuideRail {
         div()
             .flex()
             .flex_col()
-            .w(rem(288.))
-            .max_w_full()
+            .map(|d| {
+                if card_style {
+                    d.w_full()
+                } else {
+                    d.w(rem(288.)).max_w_full()
+                }
+            })
             .children(rows)
     }
 }
