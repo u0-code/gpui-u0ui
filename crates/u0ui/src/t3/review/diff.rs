@@ -752,6 +752,7 @@ pub struct DiffView {
     annotations: Vec<((usize, usize), AnyElement)>,
     on_comment: Option<CommentHandler>,
     comment_label: SharedString,
+    comment_added_only: bool,
 }
 
 impl DiffView {
@@ -763,7 +764,14 @@ impl DiffView {
             annotations: Vec::new(),
             on_comment: None,
             comment_label: "Comment on this line".into(),
+            comment_added_only: false,
         }
+    }
+
+    /// Hide the gutter comment button on `LineKind::Removed` lines (e.g. for `RIGHT`-side PR reviews).
+    pub fn comment_added_only(mut self, added_only: bool) -> Self {
+        self.comment_added_only = added_only;
+        self
     }
 
     /// The hunks.
@@ -886,7 +894,8 @@ impl RenderOnce for DiffView {
                     (id.clone(), SharedString::from(format!("add-{hi}-{li}"))).into();
                 let add_focus = focus_handle(&add_id, window, cx);
                 let add_ring = focus_visible(&add_focus, window);
-                let show_add = is_hovered || add_ring;
+                let can_add = !(self.comment_added_only && line.kind == LineKind::Removed);
+                let show_add = can_add && (is_hovered || add_ring);
                 let on_comment = self.on_comment.clone();
                 let add = show_add.then(|| {
                     // `.t3-dl-add { position: absolute; left: 5.25rem; top: 1px;

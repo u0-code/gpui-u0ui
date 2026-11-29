@@ -20,10 +20,10 @@ use crate::components::{
 use crate::{
     icons::{CarbonIcon, Icon},
     motion,
-    tokens::REM_PX,
+    tokens::{REM_PX, TypeStyle},
 };
 use gpui_kit::{
-    App, Bounds, ClickEvent, ElementId, IntoElement, ParentElement, Pixels, RenderOnce,
+    AnyElement, App, Bounds, ClickEvent, ElementId, IntoElement, ParentElement, Pixels, RenderOnce,
     SharedString, Styled, TestSupportExt as _, Window, canvas, div, px, rems,
 };
 use std::rc::Rc;
@@ -97,7 +97,11 @@ pub struct ComboButton {
     id: ElementId,
     label: SharedString,
     menu_label: SharedString,
+    variant: ButtonVariant,
     size: ComboButtonSize,
+    compact: bool,
+    label_style: Option<TypeStyle>,
+    leading: Vec<AnyElement>,
     disabled: bool,
     open: Option<bool>,
     on_open_change: Option<OpenChange>,
@@ -113,13 +117,41 @@ impl ComboButton {
             label: label.into(),
             // Carbon's default `translateWithId` for the trigger; override per locale.
             menu_label: "Additional actions".into(),
+            variant: ButtonVariant::Primary,
             size: ComboButtonSize::Lg,
+            compact: false,
+            label_style: None,
+            leading: Vec::new(),
             disabled: false,
             open: None,
             on_open_change: None,
             on_click: None,
             items: Vec::new(),
         }
+    }
+
+    /// Button variant of both halves (default `Primary`; `Ghost` for toolbar split controls).
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    /// Hug the primary action's intrinsic label width instead of enforcing Carbon's `7.9375rem` minimum.
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+
+    /// Override the primary action label's Carbon `TypeStyle` (e.g. `TypeStyle::Code01`).
+    pub fn label_style(mut self, style: TypeStyle) -> Self {
+        self.label_style = Some(style);
+        self
+    }
+
+    /// Prepend an inline leading element (such as an `8px` status dot) inside the primary action.
+    pub fn leading(mut self, element: impl IntoElement) -> Self {
+        self.leading.push(element.into_any_element());
+        self
     }
 
     /// The trigger's accessible name and tooltip.
@@ -180,18 +212,25 @@ impl RenderOnce for ComboButton {
         let rotation = motion::chevron_rotation((id.clone(), "chevron"), open, window, cx);
 
         let mut action = Button::new((id.clone(), "action"), self.label)
-            .variant(ButtonVariant::Primary)
+            .variant(self.variant)
             .size(size.button())
             .disabled(self.disabled)
-            .full_width(true);
+            .full_width(!self.compact);
+        if let Some(style) = self.label_style {
+            action = action.label_style(style);
+        }
+        for el in self.leading {
+            action = action.leading(el);
+        }
         if let Some(f) = self.on_click {
             action = action.on_click(move |e, window, cx| f(e, window, cx));
         }
         let chevron = Button::new((id.clone(), "trigger"), self.menu_label.clone())
-            .variant(ButtonVariant::Primary)
+            .variant(self.variant)
             .size(size.button())
             .icon(Icon::carbon(CarbonIcon::ChevronDown).rotate(gpui_kit::radians(rotation)))
             .icon_only(true)
+            .selected(open && self.variant == ButtonVariant::Ghost)
             .tooltip(!open)
             .disabled(self.disabled);
         let trigger = if self.disabled {
@@ -217,18 +256,25 @@ impl RenderOnce for ComboButton {
         .top_0()
         .left_0()
         .size_full();
+        let gap = if self.variant == ButtonVariant::Ghost {
+            0.
+        } else {
+            GAP
+        };
+        let mut action_wrap = div()
+            .max_w(rems(PRIMARY_MAX_WIDTH))
+            .overflow_hidden()
+            .child(action);
+        if !self.compact {
+            action_wrap = action_wrap.min_w(rems(primary_min_width(size)));
+        }
         let container = div()
             .relative()
             .flex()
             .flex_row()
-            .gap(px(GAP))
-            .child(
-                div()
-                    .min_w(rems(primary_min_width(size)))
-                    .max_w(rems(PRIMARY_MAX_WIDTH))
-                    .overflow_hidden()
-                    .child(action),
-            )
+            .items_center()
+            .gap(px(gap))
+            .child(action_wrap)
             .child(trigger)
             .child(measure)
             .into_any_element();
