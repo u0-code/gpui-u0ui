@@ -190,6 +190,7 @@ pub struct TaskRow {
     icon: CarbonIcon,
     schedule: Option<SharedString>,
     agent: Option<SharedString>,
+    agent_mark: Option<AnyElement>,
     project: Option<SharedString>,
     show_monograms: bool,
     last_run: Option<SharedString>,
@@ -212,6 +213,7 @@ impl TaskRow {
             icon: CarbonIcon::Time,
             schedule: None,
             agent: None,
+            agent_mark: None,
             project: None,
             show_monograms: true,
             last_run: None,
@@ -224,6 +226,13 @@ impl TaskRow {
             on_toggle: None,
             on_run: None,
         }
+    }
+
+    /// Host-drawn agent mark (e.g. ACP registry SVG or Simple Icons mark)
+    /// rendered before the agent name in place of [`ProviderIcon`].
+    pub fn agent_mark(mut self, mark: impl IntoElement) -> Self {
+        self.agent_mark = Some(mark.into_any_element());
+        self
     }
 
     /// Leading icon (default [`CarbonIcon::Time`]).
@@ -321,7 +330,7 @@ impl TaskRow {
     }
 
     /// The meta line: schedule, then agent and project with their marks.
-    fn meta(&self) -> Vec<AnyElement> {
+    fn meta(&mut self) -> Vec<AnyElement> {
         let mut runs: Vec<AnyElement> = Vec::new();
         if let Some(s) = &self.schedule {
             runs.push(row::meta_text(s.clone()));
@@ -330,7 +339,9 @@ impl TaskRow {
         // `<ProjectMonogram name={project} size="xs" />{project}`: mark and
         // name are siblings in the meta flex, so the 8px column gap parts them.
         if let Some(agent) = &self.agent {
-            if self.show_monograms {
+            if let Some(mark) = self.agent_mark.take() {
+                runs.push(mark_and_name(mark, agent.clone()));
+            } else if self.show_monograms {
                 runs.push(mark_and_name(
                     ProviderIcon::new(agent.clone())
                         .id((self.id.clone(), "agent"))
@@ -370,7 +381,7 @@ fn mark_and_name(mark: AnyElement, name: SharedString) -> AnyElement {
 }
 
 impl RenderOnce for TaskRow {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let enabled = self.enabled;
         let store = window.use_keyed_state((self.id.clone(), "enabled"), cx, |_, _| {
             EnabledState::new(enabled)
@@ -565,7 +576,7 @@ mod tests {
                 Some(color(ColorRole::BorderInteractive)),
             )
         );
-        let row = TaskRow::new("t", "Hook")
+        let mut row = TaskRow::new("t", "Hook")
             .icon(CarbonIcon::Flow)
             .agent("Claude")
             .project("u0")

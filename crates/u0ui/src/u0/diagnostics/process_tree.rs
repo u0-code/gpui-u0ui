@@ -174,12 +174,14 @@ impl Default for ProcessTreeTexts {
 }
 
 type StopHandler = Rc<dyn Fn(u32, &mut Window, &mut App)>;
+type RenderMark = Rc<dyn Fn(&Process) -> Option<AnyElement>>;
 
 /// The process tree. See the module docs.
 #[derive(IntoElement)]
 pub struct ProcessTree {
     id: ElementId,
     processes: Vec<Process>,
+    render_mark: Option<RenderMark>,
     texts: ProcessTreeTexts,
     on_stop: Option<StopHandler>,
 }
@@ -190,9 +192,17 @@ impl ProcessTree {
         Self {
             id: id.into(),
             processes: processes.into_iter().collect(),
+            render_mark: None,
             texts: ProcessTreeTexts::default(),
             on_stop: None,
         }
+    }
+
+    /// Host-drawn mark for a process (e.g. ACP registry SVG or Simple Icons
+    /// mark for `p.kind`) in place of [`ProviderIcon`].
+    pub fn render_mark(mut self, f: impl Fn(&Process) -> Option<AnyElement> + 'static) -> Self {
+        self.render_mark = Some(Rc::new(f));
+        self
     }
 
     /// The user-facing strings.
@@ -350,16 +360,20 @@ impl RenderOnce for ProcessTree {
                 // `.g-trow-sp { width: 14px }`.
                 div().flex_none().w(px(14.)).into_any_element()
             };
-            let mark = match &p.kind {
-                Some(k) => ProviderIcon::new(k.clone())
-                    .id((id.clone(), SharedString::from(format!("mark-{pid}"))))
-                    .size(IdentitySize::Xs)
-                    .into_any_element(),
-                None => Icon::carbon(CarbonIcon::Terminal)
-                    .size_length(px(14.))
-                    .color(color(ColorRole::IconSecondary))
-                    .into_any_element(),
-            };
+            let mark = self
+                .render_mark
+                .as_ref()
+                .and_then(|f| f(&p))
+                .unwrap_or_else(|| match &p.kind {
+                    Some(k) => ProviderIcon::new(k.clone())
+                        .id((id.clone(), SharedString::from(format!("mark-{pid}"))))
+                        .size(IdentitySize::Xs)
+                        .into_any_element(),
+                    None => Icon::carbon(CarbonIcon::Terminal)
+                        .size_length(px(14.))
+                        .color(color(ColorRole::IconSecondary))
+                        .into_any_element(),
+                });
             // `.g-ptree-name { display: flex; align-items: center; gap:
             // var(--spacing-02) }`, `paddingLeft: 8 + d * 16`.
             let name = div()

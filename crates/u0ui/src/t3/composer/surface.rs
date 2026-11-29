@@ -130,6 +130,7 @@ pub struct Composer {
     attachments: Option<(Vec<AttachmentImage>, Vec<AttachmentFile>)>,
     model: SharedString,
     provider: SharedString,
+    provider_mark: Option<AnyElement>,
     effort: EffortLevel,
     fast: bool,
     permissions: SharedString,
@@ -165,6 +166,7 @@ impl Composer {
             attachments: None,
             model: "Model".into(),
             provider: "Agent".into(),
+            provider_mark: None,
             effort: EffortLevel::Medium,
             fast: false,
             permissions: "Ask before edits".into(),
@@ -223,6 +225,12 @@ impl Composer {
     ) -> Self {
         self.model = model.into();
         self.provider = provider.into();
+        self
+    }
+
+    /// Host-drawn agent mark in the model chip in place of [`ProviderIcon`].
+    pub fn provider_mark(mut self, mark: impl IntoElement) -> Self {
+        self.provider_mark = Some(mark.into_any_element());
         self
     }
 
@@ -580,7 +588,12 @@ impl RenderOnce for Composer {
                     texts.model.clone(),
                     self.on_model_click.clone(),
                 )
-                .child(ProviderIcon::new(self.provider.clone()).size(IdentitySize::Xs))
+                .child(match self.provider_mark {
+                    Some(mark) => div().flex_none().child(mark).into_any_element(),
+                    None => ProviderIcon::new(self.provider.clone())
+                        .size(IdentitySize::Xs)
+                        .into_any_element(),
+                })
                 .child(self.model.clone()),
             )
             .child(

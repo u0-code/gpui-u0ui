@@ -42,17 +42,28 @@ macro_rules! mark {
 /// (`t3.css`: Claude `#c15f3c` and Gemini `#1a73e8` keep a brand ink, the
 /// monochrome marks take `text-primary`); the other coloured brands take the
 /// hex Simple Icons records for them.
-pub const BRAND_MARKS: [BrandMark; 17] = [
+pub const BRAND_MARKS: [BrandMark; 28] = [
     // `.t3-provider[title^=Claude]:not(:has(img)) { color: #c15f3c }`.
     mark!("claude", "Claude", Some(0xc15f3c)),
     mark!("anthropic", "Anthropic", None),
     mark!("opencode", "OpenCode", None),
     // `.t3-provider[title^=Gemini]:not(:has(img)) { color: #1a73e8 }`.
     mark!("googlegemini", "Google Gemini", Some(0x1a73e8)),
+    mark!("google", "Google", Some(0x4285f4)),
     mark!("cursor", "Cursor", None),
     mark!("githubcopilot", "GitHub Copilot", None),
     mark!("mistralai", "Mistral AI", Some(0xfa520f)),
     mark!("qwen", "Qwen", Some(0x6950ef)),
+    mark!("cline", "Cline", None),
+    mark!("windsurf", "Windsurf", None),
+    mark!("zedindustries", "Zed Industries", Some(0x084ccf)),
+    mark!("jetbrains", "JetBrains", None),
+    mark!("kimi", "Kimi", None),
+    mark!("moonshotai", "Moonshot AI", None),
+    mark!("ollama", "Ollama", None),
+    mark!("deepseek", "DeepSeek", Some(0x5786fe)),
+    mark!("perplexity", "Perplexity", Some(0x1fb8cd)),
+    mark!("x", "X", None),
     mark!("figma", "Figma", Some(0xf24e1e)),
     mark!("github", "GitHub", None),
     mark!("gitlab", "GitLab", Some(0xfc6d26)),
@@ -66,18 +77,31 @@ pub const BRAND_MARKS: [BrandMark; 17] = [
 
 /// What a name starts with, once lowercased with everything but letters and
 /// digits dropped, and the mark it names. Longer prefixes come first
-/// (`githubcopilot` before `github`).
-const PREFIXES: [(&str, &str); 19] = [
+/// (`githubcopilot` before `github`, `googlegemini` before `google`).
+const PREFIXES: [(&str, &str); 32] = [
     ("claude", "claude"),
     ("anthropic", "anthropic"),
     ("opencode", "opencode"),
     ("googlegemini", "googlegemini"),
     ("gemini", "googlegemini"),
+    ("google", "google"),
     ("cursor", "cursor"),
     ("githubcopilot", "githubcopilot"),
     ("copilot", "githubcopilot"),
     ("mistral", "mistralai"),
     ("qwen", "qwen"),
+    ("cline", "cline"),
+    ("windsurf", "windsurf"),
+    ("zed", "zedindustries"),
+    ("jetbrains", "jetbrains"),
+    ("junie", "jetbrains"),
+    ("kimi", "kimi"),
+    ("moonshot", "moonshotai"),
+    ("ollama", "ollama"),
+    ("deepseek", "deepseek"),
+    ("perplexity", "perplexity"),
+    ("grok", "x"),
+    ("xai", "x"),
     ("figma", "figma"),
     ("github", "github"),
     ("gitlab", "gitlab"),
