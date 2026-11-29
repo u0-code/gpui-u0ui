@@ -205,6 +205,7 @@ pub struct AgentRow {
     accounts: Vec<SharedString>,
     latest: Option<SharedString>,
     accent: Option<u8>,
+    mark: Option<AnyElement>,
     texts: AgentRowTexts,
     on_install: Option<Handler>,
     on_update: Option<Handler>,
@@ -227,6 +228,7 @@ impl AgentRow {
             accounts: Vec::new(),
             latest: None,
             accent: None,
+            mark: None,
             texts: AgentRowTexts::default(),
             on_install: None,
             on_update: None,
@@ -234,6 +236,13 @@ impl AgentRow {
             on_cancel: None,
             on_toggle: None,
         }
+    }
+
+    /// The agent's mark drawn by the host (e.g. ACP registry SVG or Simple
+    /// Icons mark) in place of [`ProviderIcon`].
+    pub fn mark(mut self, mark: impl IntoElement) -> Self {
+        self.mark = Some(mark.into_any_element());
+        self
     }
 
     /// The installed version (`version`), mono after the name.
@@ -484,12 +493,21 @@ impl RenderOnce for AgentRow {
         row::frame()
             .flex_wrap()
             .justify_end()
-            .child(
-                ProviderIcon::new(self.name.clone())
+            .child(match self.mark {
+                Some(mark) => div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(rem(IdentitySize::Md.px()))
+                    .child(mark)
+                    .into_any_element(),
+                None => ProviderIcon::new(self.name.clone())
                     .id((id.clone(), "mark"))
                     .size(IdentitySize::Md)
-                    .accent(self.accent),
-            )
+                    .accent(self.accent)
+                    .into_any_element(),
+            })
             .child(
                 // The text column takes what the buttons leave and never
                 // paints under them.

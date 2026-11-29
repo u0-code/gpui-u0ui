@@ -163,6 +163,7 @@ pub struct SubagentRow {
     status: SubagentStatus,
     elapsed: Option<u64>,
     provider: Option<SharedString>,
+    mark: Option<AnyElement>,
     texts: SubagentTexts,
     on_open: Option<Handler>,
     on_stop: Option<Handler>,
@@ -182,10 +183,17 @@ impl SubagentRow {
             status: SubagentStatus::Running,
             elapsed: None,
             provider: None,
+            mark: None,
             texts: SubagentTexts::default(),
             on_open: None,
             on_stop: None,
         }
+    }
+
+    /// Host-drawn agent mark in place of [`ProviderIcon`].
+    pub fn mark(mut self, mark: impl IntoElement) -> Self {
+        self.mark = Some(mark.into_any_element());
+        self
     }
 
     /// `status`.
@@ -274,8 +282,10 @@ impl RenderOnce for SubagentRow {
             .line_height(rem(18.))
             .text_color(color(ColorRole::TextPrimary))
             .child(slot)
-            .when_some(self.provider.clone(), |this, p| {
-                this.child(ProviderIcon::new(p).size(IdentitySize::Xs))
+            .map(|this| match (self.mark, self.provider.clone()) {
+                (Some(mark), _) => this.child(div().flex_none().child(mark)),
+                (None, Some(p)) => this.child(ProviderIcon::new(p).size(IdentitySize::Xs)),
+                (None, None) => this,
             })
             // `.t3-subagent-main { display: flex; flex: 1; min-width: 0 }` and the d-fix
             // `{ flex-direction: column; align-items: flex-start; gap: 0; padding-block: spacing-02 }`:
