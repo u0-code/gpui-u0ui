@@ -14,8 +14,9 @@ use crate::{
     typography::font,
 };
 use gpui_kit::{
-    App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, div,
+    prelude::FluentBuilder as _,
 };
 
 /// `duration`: seconds (formatted) or text.
@@ -42,6 +43,8 @@ pub struct CommandOutputBlock {
     id: ElementId,
     command: SharedString,
     output: SharedString,
+    body: Option<AnyElement>,
+    interactive: bool,
     exit_code: Option<i32>,
     running: bool,
     stopped: bool,
@@ -63,6 +66,8 @@ impl CommandOutputBlock {
             id: id.into(),
             command: command.into(),
             output: output.into(),
+            body: None,
+            interactive: true,
             exit_code: None,
             running: false,
             stopped: false,
@@ -72,6 +77,18 @@ impl CommandOutputBlock {
             running_label: "Running".into(),
             stopped_label: "stopped".into(),
         }
+    }
+
+    /// Rich ANSI-parsed output element replacing raw `output` text.
+    pub fn body(mut self, body: impl IntoElement) -> Self {
+        self.body = Some(body.into_any_element());
+        self
+    }
+
+    /// Whether the header toggles open/closed (false in Guest read-only mode).
+    pub fn interactive(mut self, interactive: bool) -> Self {
+        self.interactive = interactive;
+        self
     }
 
     /// `exitCode`.
@@ -126,11 +143,10 @@ impl CommandOutputBlock {
 impl RenderOnce for CommandOutputBlock {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id.clone();
-        let open_state = window.use_keyed_state((id.clone(), "open"), cx, {
-            let has_output = !self.output.is_empty();
-            move |_, _| has_output
-        });
+        let has_output = self.body.is_some() || !self.output.is_empty();
+        let open_state = window.use_keyed_state((id.clone(), "open"), cx, move |_, _| has_output);
         let open = *open_state.read(cx);
+        let interactive = self.interactive;
         let (hovered, hover) = press::hover((id.clone(), "hover"), window, cx);
         let (focus, ring) = press::focus((id.clone(), "focus"), window, cx);
         let failed = self.exit_code.is_some_and(|c| c != 0);
@@ -165,7 +181,7 @@ impl RenderOnce for CommandOutputBlock {
         // `.t3-cmd-head { display: flex; align-items: center; gap: spacing-03; width: 100%;
         // min-height: size-md; padding: 0 spacing-04; color: text-primary }`, `:hover { background: layer-hover-01 }`.
         let head = gpui_kit::base::Button::new((id.clone(), "head"))
-            .track_focus(&focus)
+            .when(interactive, |b| b.track_focus(&focus))
             .accessibility_label(self.command.clone())
             .relative()
             .flex()
@@ -177,14 +193,16 @@ impl RenderOnce for CommandOutputBlock {
             .min_h(rem(40.))
             .px(rem(12.))
             .text_color(color(ColorRole::TextPrimary))
-            .cursor_pointer()
-            .when(hovered, |this| this.bg(color(ColorRole::LayerHover01)))
-            .on_hover(press::track_hover(hover))
-            .on_click(move |_, _, cx| {
-                open_state.update(cx, |o, cx| {
-                    *o = !*o;
-                    cx.notify();
-                })
+            .when(interactive, |b| {
+                b.cursor_pointer()
+                    .when(hovered, |this| this.bg(color(ColorRole::LayerHover01)))
+                    .on_hover(press::track_hover(hover))
+                    .on_click(move |_, _, cx| {
+                        open_state.update(cx, |o, cx| {
+                            *o = !*o;
+                            cx.notify();
+                        })
+                    })
             })
             .child(press::icon(CarbonIcon::Terminal, 16., secondary_icon))
             // `.t3-cmd-line { flex: 1; text-overflow: ellipsis; font-family: mono }`, 13px (r3-gal);
@@ -229,16 +247,18 @@ impl RenderOnce for CommandOutputBlock {
                 )
             })
             .children(status)
-            .child(
-                press::icon(CarbonIcon::ChevronDown, 14., secondary_icon).rotate(
-                    gpui_kit::radians(if open {
-                        0.
-                    } else {
-                        -std::f32::consts::FRAC_PI_2
-                    }),
-                ),
-            )
-            .when(ring, |this| this.child(press::ring()));
+            .when(interactive, |this| {
+                this.child(
+                    press::icon(CarbonIcon::ChevronDown, 14., secondary_icon).rotate(
+                        gpui_kit::radians(if open {
+                            0.
+                        } else {
+                            -std::f32::consts::FRAC_PI_2
+                        }),
+                    ),
+                )
+                .when(ring, |b| b.child(press::ring()))
+            });
         // `.t3-cmd { background: layer-01 }`, `.t3-cmd--fail { box-shadow: inset 3px 0 0 support-error }`.
         div()
             .flex()
@@ -272,7 +292,10 @@ impl RenderOnce for CommandOutputBlock {
                         .when_some(self.cwd.clone(), |this, cwd| {
                             this.child(div().text_color(helper).child(cwd))
                         })
-                        .child(self.output.clone()),
+                        .map(|this| match self.body {
+                            Some(body) => this.child(body),
+                            None => this.child(self.output.clone()),
+                        }),
                 )
             })
     }
