@@ -506,6 +506,8 @@ pub struct SidebarShelfHeader {
     id: ElementId,
     label: SharedString,
     count: Option<usize>,
+    count_status: Option<Status>,
+    prominent: bool,
     expanded: bool,
     on_toggle: Option<Handler>,
     action: Option<AnyElement>,
@@ -518,6 +520,8 @@ impl SidebarShelfHeader {
             id: id.into(),
             label: label.into(),
             count: None,
+            count_status: None,
+            prominent: false,
             expanded: true,
             on_toggle: None,
             action: None,
@@ -527,6 +531,18 @@ impl SidebarShelfHeader {
     /// The count pill (`count`).
     pub fn count(mut self, count: usize) -> Self {
         self.count = Some(count);
+        self
+    }
+
+    /// Color the count pill by `status` (e.g. `Status::NeedsYou` warning pill).
+    pub fn count_status(mut self, status: Status) -> Self {
+        self.count_status = Some(status);
+        self
+    }
+
+    /// Prominent (`Needs you` shelf: semibold `text-primary` label).
+    pub fn prominent(mut self, prominent: bool) -> Self {
+        self.prominent = prominent;
         self
     }
 
@@ -554,19 +570,33 @@ impl RenderOnce for SidebarShelfHeader {
         let id = self.id;
         let (focus_handle, focused) = focus((id.clone(), "focus"), window, cx);
         let turn = chevron_turn(id.clone(), self.expanded, window, cx);
-        let ink = color(ColorRole::TextSecondary);
+        let prominent = self.prominent || self.count_status == Some(Status::NeedsYou);
+        let chev_ink = color(ColorRole::IconSecondary);
+        let label_ink = color(if prominent {
+            ColorRole::TextPrimary
+        } else {
+            ColorRole::TextSecondary
+        });
+        let weight = if prominent { 600 } else { 400 };
+        let count_status = self.count_status;
         // `.t3-shelf-btn { gap: var(--spacing-02); padding: 0 var(--spacing-02);
         // color: var(--text-secondary); font-size: 0.75rem }`.
-        let button = sans(press((id.clone(), "btn"), &focus_handle), 12., 400)
+        let button = sans(press((id.clone(), "btn"), &focus_handle), 12., weight)
             .flex()
             .items_center()
             .gap(rem(4.))
             .px(rem(4.))
-            .text_color(ink)
+            .text_color(label_ink)
             .when_some(self.on_toggle, |b, f| b.on_click(move |_, w, cx| f(w, cx)))
-            .child(icon(CarbonIcon::ChevronDown, 14., ink).rotate(radians(turn)))
+            .child(icon(CarbonIcon::ChevronDown, 14., chev_ink).rotate(radians(turn)))
             .child(self.label)
-            .children(self.count.map(Count::new))
+            .children(self.count.map(|n| {
+                let mut c = Count::new(n);
+                if let Some(st) = count_status {
+                    c = c.status(st);
+                }
+                c
+            }))
             .when(focused, |b| b.child(ring()));
         div()
             .flex()

@@ -12,6 +12,10 @@
 //! the image's ratio, its height clamped to the stage.
 use super::head::{code_head, dim, ghost_icon, grow, head_icon, head_name};
 use crate::{
+    components::{
+        toggle::ToggleSize,
+        toggle_group::{ToggleGroup, ToggleGroupItem},
+    },
     icons::CarbonIcon,
     t3::craft::{rem, sans},
     theme::{color, color_in},
@@ -150,6 +154,8 @@ pub struct ImageViewerTexts {
     pub toggle_fit: SharedString,
     /// The value while fitted: `"Fit"`.
     pub fit: SharedString,
+    /// Actual-size segment label (`"100%"`).
+    pub actual: SharedString,
     /// `"Toggle background"`.
     pub background: SharedString,
     /// `"{w}×{h}"`.
@@ -163,6 +169,7 @@ impl Default for ImageViewerTexts {
             zoom_in: "Zoom in".into(),
             toggle_fit: "Toggle fit / actual size".into(),
             fit: "Fit".into(),
+            actual: "100%".into(),
             background: "Toggle background".into(),
             dimensions: Rc::new(|w, h| format!("{w}×{h}").into()),
         }
@@ -181,9 +188,12 @@ pub struct ImageViewer {
     src: Option<ImageSource>,
     alt: SharedString,
     name: SharedString,
+    meta: Option<SharedString>,
     width: u32,
     height: u32,
     fill: bool,
+    fit_toggle: bool,
+    bare_stage: bool,
     placeholder: Option<Background>,
     texts: ImageViewerTexts,
 }
@@ -196,9 +206,12 @@ impl ImageViewer {
             src: None,
             alt: SharedString::default(),
             name: name.into(),
+            meta: None,
             width: 0,
             height: 0,
             fill: false,
+            fit_toggle: false,
+            bare_stage: false,
             placeholder: None,
             texts: ImageViewerTexts::default(),
         }
@@ -207,6 +220,24 @@ impl ImageViewer {
     /// Fill the parent flex column vertically instead of clamping the stage to `14rem`.
     pub fn fill(mut self, fill: bool) -> Self {
         self.fill = fill;
+        self
+    }
+
+    /// Render the `FileViewers` `Fit | 100%` segmented `ToggleGroup` header.
+    pub fn fit_toggle(mut self, fit_toggle: bool) -> Self {
+        self.fit_toggle = fit_toggle;
+        self
+    }
+
+    /// Omit the `16px` stage padding (`padding: 0` in `FileViewers`).
+    pub fn bare_stage(mut self, bare_stage: bool) -> Self {
+        self.bare_stage = bare_stage;
+        self
+    }
+
+    /// Custom metadata string (`"1440 × 900 · 184 KB"`) shown beside `name`.
+    pub fn meta(mut self, meta: impl Into<SharedString>) -> Self {
+        self.meta = Some(meta.into());
         self
     }
 
@@ -336,50 +367,85 @@ impl RenderOnce for ImageViewer {
             None => self.texts.fit.clone(),
             Some(p) => format!("{p}%").into(),
         };
-        let head = code_head()
-            .child(head_icon(CarbonIcon::Image))
-            .child(head_name(self.name.clone(), ColorRole::TextSecondary))
-            .when(self.width > 0, |h| {
-                h.child(dim((self.texts.dimensions)(self.width, self.height), 12.))
-            })
-            .child(grow())
-            .child(ghost_icon(
-                (id.clone(), "out"),
-                self.texts.zoom_out.clone(),
-                CarbonIcon::ZoomOut,
-                false,
-                Some(Rc::new(set_zoom(Zoom::out))),
-            ))
-            .child(zoom_value(
-                (id.clone(), "value").into(),
-                value,
-                self.texts.toggle_fit.clone(),
-                set_zoom(Zoom::toggle),
-                window,
-                cx,
-            ))
-            .child(ghost_icon(
-                (id.clone(), "in"),
-                self.texts.zoom_in.clone(),
-                CarbonIcon::ZoomIn,
-                false,
-                Some(Rc::new(set_zoom(Zoom::zoom_in))),
-            ))
-            .child(ghost_icon(
-                (id.clone(), "bg"),
-                self.texts.background.clone(),
-                CarbonIcon::ColorPalette,
-                false,
-                Some(Rc::new({
-                    let bg = bg.clone();
-                    move |_, cx| {
-                        bg.update(cx, |b, cx| {
-                            *b = b.next();
-                            cx.notify();
-                        })
-                    }
-                })),
-            ));
+        let meta = self
+            .meta
+            .clone()
+            .or_else(|| (self.width > 0).then(|| (self.texts.dimensions)(self.width, self.height)));
+        let head = if self.fit_toggle {
+            let zoom_tog = zoom.clone();
+            let active = if z == Zoom::Fit { "fit" } else { "actual" };
+            code_head()
+                .h(rem(36.))
+                .pl(rem(12.))
+                .pr(rem(4.))
+                .child(head_icon(CarbonIcon::Image))
+                .child(head_name(self.name.clone(), ColorRole::TextPrimary))
+                .when_some(meta, |h, m| h.child(dim(m, 12.)))
+                .child(grow())
+                .child(
+                    div().flex_none().w(rem(144.)).child(
+                        ToggleGroup::new((id.clone(), "fit-tog"))
+                            .size(ToggleSize::Sm)
+                            .value([active])
+                            .item(ToggleGroupItem::new("fit").child(self.texts.fit.clone()))
+                            .item(ToggleGroupItem::new("actual").child(self.texts.actual.clone()))
+                            .on_value_change(move |vals, _, cx| {
+                                let next = if vals.first().is_some_and(|v| v.as_ref() == "actual") {
+                                    Zoom::Scale(1.)
+                                } else {
+                                    Zoom::Fit
+                                };
+                                zoom_tog.update(cx, |z, cx| {
+                                    *z = next;
+                                    cx.notify();
+                                });
+                            }),
+                    ),
+                )
+        } else {
+            code_head()
+                .child(head_icon(CarbonIcon::Image))
+                .child(head_name(self.name.clone(), ColorRole::TextSecondary))
+                .when_some(meta, |h, m| h.child(dim(m, 12.)))
+                .child(grow())
+                .child(ghost_icon(
+                    (id.clone(), "out"),
+                    self.texts.zoom_out.clone(),
+                    CarbonIcon::ZoomOut,
+                    false,
+                    Some(Rc::new(set_zoom(Zoom::out))),
+                ))
+                .child(zoom_value(
+                    (id.clone(), "value").into(),
+                    value,
+                    self.texts.toggle_fit.clone(),
+                    set_zoom(Zoom::toggle),
+                    window,
+                    cx,
+                ))
+                .child(ghost_icon(
+                    (id.clone(), "in"),
+                    self.texts.zoom_in.clone(),
+                    CarbonIcon::ZoomIn,
+                    false,
+                    Some(Rc::new(set_zoom(Zoom::zoom_in))),
+                ))
+                .child(ghost_icon(
+                    (id.clone(), "bg"),
+                    self.texts.background.clone(),
+                    CarbonIcon::ColorPalette,
+                    false,
+                    Some(Rc::new({
+                        let bg = bg.clone();
+                        move |_, cx| {
+                            bg.update(cx, |b, cx| {
+                                *b = b.next();
+                                cx.notify();
+                            })
+                        }
+                    })),
+                ))
+        };
 
         let (w, h) = drawn_size(
             z,
@@ -471,7 +537,7 @@ impl RenderOnce for ImageViewer {
                     .min_w_full()
                     .min_h_full()
                     .when(!zoomed, |d| d.size_full())
-                    .p(rem(STAGE_PAD))
+                    .when(!self.bare_stage, |d| d.p(rem(STAGE_PAD)))
                     .child(picture),
             );
 

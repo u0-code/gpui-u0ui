@@ -217,12 +217,14 @@ impl Default for ToolCallFoldTexts {
 pub struct ToolCallFold {
     id: ElementId,
     kind: ToolKind,
+    icon: Option<CarbonIcon>,
     verb: Option<SharedString>,
     title: SharedString,
     locations: Vec<SharedString>,
     duration: Option<u64>,
     status: ToolStatus,
     default_open: bool,
+    interactive: bool,
     added: Option<usize>,
     removed: Option<usize>,
     children: Vec<AnyElement>,
@@ -235,17 +237,31 @@ impl ToolCallFold {
         Self {
             id: id.into(),
             kind,
+            icon: None,
             verb: None,
             title: SharedString::default(),
             locations: Vec::new(),
             duration: None,
             status: ToolStatus::Done,
             default_open: false,
+            interactive: true,
             added: None,
             removed: None,
             children: Vec::new(),
             texts: ToolCallFoldTexts::default(),
         }
+    }
+
+    /// Override the kind's icon (e.g. `CarbonIcon::Function` for generic MCP tools).
+    pub fn icon(mut self, icon: CarbonIcon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Whether the row is foldable/interactive (false when bodyless or in Guest read-only mode).
+    pub fn interactive(mut self, interactive: bool) -> Self {
+        self.interactive = interactive;
+        self
     }
 
     /// `title`: the file, command or query (mono, ellipsized).
@@ -315,17 +331,27 @@ impl ParentElement for ToolCallFold {
 impl RenderOnce for ToolCallFold {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
+        let interactive = self.interactive;
         let open_state = parts::open_state((id.clone(), "open"), self.default_open, window, cx);
-        let open = *open_state.read(cx);
+        let open = interactive && *open_state.read(cx);
         let (focus, ring) = parts::focus((id.clone(), "focus"), window, cx);
-        let (hovered, hover) = parts::hover((id.clone(), "hover"), window, cx);
+        let (raw_hovered, hover) = parts::hover((id.clone(), "hover"), window, cx);
+        let hovered = interactive && raw_hovered;
         let look = ToolCallLook::of(self.status, hovered);
-        let chevron = parts::chevron_right(id.clone(), open, geometry::CHEVRON, window, cx);
+        let chevron = if interactive {
+            parts::chevron_right(id.clone(), open, geometry::CHEVRON, window, cx).into_any_element()
+        } else {
+            div()
+                .flex_none()
+                .size(rem(geometry::CHEVRON))
+                .into_any_element()
+        };
+        let icon = self.icon.unwrap_or_else(|| self.kind.icon());
         let glyph = if self.status == ToolStatus::Running {
             Spin::new((id.clone(), "spin")).into_any_element()
         } else {
             // `.g-tool-icon { fill: var(--icon-secondary); flex: none }`.
-            Icon::carbon(self.kind.icon())
+            Icon::carbon(icon)
                 .size_length(rem(geometry::ICON))
                 .color(color(ColorRole::IconSecondary))
                 .into_any_element()
@@ -335,7 +361,7 @@ impl RenderOnce for ToolCallFold {
             .unwrap_or_else(|| SharedString::new_static(self.kind.verb()));
         let has_stat = self.added.is_some() || self.removed.is_some();
         let head = gpui_kit::base::Button::new((id.clone(), "head"))
-            .track_focus(&focus)
+            .when(interactive, |b| b.track_focus(&focus))
             .relative()
             .flex()
             .flex_row()
@@ -349,16 +375,18 @@ impl RenderOnce for ToolCallFold {
             .text_color(look.ink)
             .text_size(rem(geometry::FONT))
             .line_height(relative(crate::t3::craft::BODY_LINE))
-            .cursor_pointer()
-            .on_hover(parts::track_hover(hover))
-            .on_click({
+            .when(interactive, |b| {
                 let open_state = open_state.clone();
-                move |_, _, cx| parts::toggle(&open_state, cx)
+                b.cursor_pointer()
+                    .on_hover(parts::track_hover(hover))
+                    .on_click(move |_, _, cx| parts::toggle(&open_state, cx))
             })
             .child(chevron)
             .child(glyph)
             // `.g-tool-verb { flex: none }`.
-            .child(div().flex_none().whitespace_nowrap().child(verb))
+            .when(!verb.is_empty(), |b| {
+                b.child(div().flex_none().whitespace_nowrap().child(verb))
+            })
             // `.g-tool-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap;
             // text-overflow: ellipsis; color: text-primary; font-family: mono; font-size: 0.75rem }`.
             .child(
@@ -398,7 +426,7 @@ impl RenderOnce for ToolCallFold {
                         .child(fmt_elapsed(secs)),
                 )
             })
-            .when(ring, |b| b.child(parts::ring()));
+            .when(interactive && ring, |b| b.child(parts::ring()));
         let (pt, pr, pb, pl) = geometry::BODY_PADDING;
         let body = open.then(|| {
             div()

@@ -330,6 +330,7 @@ pub struct WorkLog {
     elapsed: u64,
     default_open: bool,
     live: bool,
+    interactive: bool,
     texts: WorkLogTexts,
 }
 
@@ -342,8 +343,15 @@ impl WorkLog {
             elapsed,
             default_open: false,
             live: false,
+            interactive: true,
             texts: WorkLogTexts::default(),
         }
+    }
+
+    /// Whether the log toggles open/closed (false in Guest read-only mode).
+    pub fn interactive(mut self, interactive: bool) -> Self {
+        self.interactive = interactive;
+        self
     }
 
     /// `defaultOpen`.
@@ -379,8 +387,10 @@ impl RenderOnce for WorkLog {
         let open = *open_state.read(cx);
         let detail_state = window.use_keyed_state((id.clone(), "detail"), cx, |_, _| None::<usize>);
         let detail = *detail_state.read(cx);
+        let interactive = self.interactive;
         let (focus, ring) = press::focus((id.clone(), "toggle-focus"), window, cx);
-        let (hovered, hover) = press::hover((id.clone(), "toggle-hover"), window, cx);
+        let (raw_hovered, hover) = press::hover((id.clone(), "toggle-hover"), window, cx);
+        let hovered = interactive && raw_hovered;
         let angle = motion::animate(
             (id.clone(), "chev"),
             if open {
@@ -402,7 +412,7 @@ impl RenderOnce for WorkLog {
         // `.t3-worklog-toggle { display: flex; align-items: center; gap: spacing-02;
         // padding: spacing-02 spacing-02 spacing-02 0; color: text-secondary }`, `:hover { color: text-primary }`.
         let toggle = gpui_kit::base::Button::new((id.clone(), "toggle"))
-            .track_focus(&focus)
+            .when(interactive, |b| b.track_focus(&focus))
             .relative()
             .flex()
             .flex_row()
@@ -414,22 +424,24 @@ impl RenderOnce for WorkLog {
             .pb(rem(4.))
             .pr(rem(4.))
             .text_color(ink)
-            .cursor_pointer()
-            .on_hover(press::track_hover(hover))
-            .on_click(move |_, _, cx| {
-                toggle_state.update(cx, |o, cx| {
-                    *o = !*o;
-                    cx.notify();
-                })
+            .when(interactive, |b| {
+                b.cursor_pointer()
+                    .on_hover(press::track_hover(hover))
+                    .on_click(move |_, _, cx| {
+                        toggle_state.update(cx, |o, cx| {
+                            *o = !*o;
+                            cx.notify();
+                        })
+                    })
+                    .child(
+                        press::icon(
+                            CarbonIcon::ChevronRight,
+                            16.,
+                            color(ColorRole::IconSecondary),
+                        )
+                        .rotate(gpui_kit::radians(angle)),
+                    )
             })
-            .child(
-                press::icon(
-                    CarbonIcon::ChevronRight,
-                    16.,
-                    color(ColorRole::IconSecondary),
-                )
-                .rotate(gpui_kit::radians(angle)),
-            )
             .child(SharedString::from(format!(
                 "{}{}",
                 if self.live {
@@ -447,7 +459,7 @@ impl RenderOnce for WorkLog {
                     .text_color(color(ColorRole::TextHelper))
                     .child((texts.steps)(self.entries.len())),
             )
-            .when(ring, |this| this.child(press::ring()));
+            .when(interactive && ring, |this| this.child(press::ring()));
         let list = open.then(|| {
             let rows: Vec<AnyElement> = self
                 .entries

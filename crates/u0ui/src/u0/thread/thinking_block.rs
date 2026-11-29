@@ -151,6 +151,7 @@ pub struct ThinkingBlock {
     seconds: Option<u64>,
     live: bool,
     default_open: bool,
+    interactive: bool,
     children: Vec<AnyElement>,
     texts: ThinkingBlockTexts,
 }
@@ -163,9 +164,16 @@ impl ThinkingBlock {
             seconds: None,
             live: false,
             default_open: false,
+            interactive: true,
             children: Vec::new(),
             texts: ThinkingBlockTexts::default(),
         }
+    }
+
+    /// Whether the block toggles open/closed (false in Guest read-only mode).
+    pub fn interactive(mut self, interactive: bool) -> Self {
+        self.interactive = interactive;
+        self
     }
 
     /// `seconds`: how long it thought.
@@ -202,10 +210,12 @@ impl ParentElement for ThinkingBlock {
 impl RenderOnce for ThinkingBlock {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
+        let interactive = self.interactive;
         let open_state = parts::open_state((id.clone(), "open"), self.default_open, window, cx);
         let open = *open_state.read(cx);
         let (focus, ring) = parts::focus((id.clone(), "focus"), window, cx);
-        let (hovered, hover) = parts::hover((id.clone(), "hover"), window, cx);
+        let (raw_hovered, hover) = parts::hover((id.clone(), "hover"), window, cx);
+        let hovered = interactive && raw_hovered;
         // `.g-think-head svg { fill: currentColor }`, `:hover { color: text-primary }`.
         let ink = parts::head_ink(hovered);
         let label = if self.live {
@@ -221,7 +231,7 @@ impl RenderOnce for ThinkingBlock {
                 .into_any_element()
         };
         let head = gpui_kit::base::Button::new((id.clone(), "head"))
-            .track_focus(&focus)
+            .when(interactive, |b| b.track_focus(&focus))
             .relative()
             .flex()
             .flex_row()
@@ -236,11 +246,11 @@ impl RenderOnce for ThinkingBlock {
             .text_size(rem(geometry::FONT))
             .line_height(relative(crate::t3::craft::BODY_LINE))
             .whitespace_nowrap()
-            .cursor_pointer()
-            .on_hover(parts::track_hover(hover))
-            .on_click({
+            .when(interactive, |b| {
                 let open_state = open_state.clone();
-                move |_, _, cx| parts::toggle(&open_state, cx)
+                b.cursor_pointer()
+                    .on_hover(parts::track_hover(hover))
+                    .on_click(move |_, _, cx| parts::toggle(&open_state, cx))
             })
             .child(
                 Icon::carbon(CarbonIcon::Idea)
@@ -248,8 +258,10 @@ impl RenderOnce for ThinkingBlock {
                     .color(ink),
             )
             .child(label)
-            .child(parts::chevron_down(open, 14., ink))
-            .when(ring, |b| b.child(parts::ring()));
+            .when(interactive, |b| {
+                b.child(parts::chevron_down(open, 14., ink))
+                    .when(ring, |b| b.child(parts::ring()))
+            });
         let (pr, pb, pl) = geometry::BODY_PADDING;
         let body = open.then(|| {
             // `.g-think-body { font-size: 0.8125rem; line-height: 1.5; color: text-secondary;

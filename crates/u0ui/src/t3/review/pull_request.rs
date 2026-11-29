@@ -195,12 +195,12 @@ impl ChecksStatus {
     }
 
     /// `.t3-checks--passed` `support-success`, `--failed` `support-error`,
-    /// `--running` `support-warning`, `--none` `icon-secondary`.
+    /// `--running` `interactive`, `--none` `icon-secondary`.
     pub fn ink(self) -> Hsla {
         color(match self {
             Self::Passed => ColorRole::SupportSuccess,
             Self::Failed => ColorRole::SupportError,
-            Self::Running => ColorRole::SupportWarning,
+            Self::Running => ColorRole::Interactive,
             Self::None => ColorRole::IconSecondary,
         })
     }
@@ -1435,10 +1435,7 @@ mod tests {
             color(ColorRole::TagColorPurple)
         );
         assert_eq!(PullRequestState::Merged.icon(), CarbonIcon::Merge);
-        assert_eq!(
-            ChecksStatus::Running.ink(),
-            color(ColorRole::SupportWarning)
-        );
+        assert_eq!(ChecksStatus::Running.ink(), color(ColorRole::Interactive));
         assert_eq!(ReviewDecision::Changes.ink(), color(ColorRole::TextError));
         assert_eq!(StopState::Done.bullet().0, color(ColorRole::SupportSuccess));
     }
