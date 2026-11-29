@@ -646,6 +646,7 @@ pub struct ThreadRow {
     draft: bool,
     draft_label: SharedString,
     active: bool,
+    flush: bool,
     pull_request: Option<(u32, PullRequestState)>,
     provider: Option<SharedString>,
     jump_hint: Option<SharedString>,
@@ -668,12 +669,19 @@ impl ThreadRow {
             draft: false,
             draft_label: "Unsent draft · ".into(),
             active: false,
+            flush: false,
             pull_request: None,
             provider: None,
             jump_hint: None,
             branch: None,
             on_click: None,
         }
+    }
+
+    /// Omit inline horizontal padding (`padding-left: 0; padding-right: 0` inside cards).
+    pub fn flush(mut self, flush: bool) -> Self {
+        self.flush = flush;
+        self
     }
 
     /// The status (`status`, default idle).
@@ -923,6 +931,7 @@ impl RenderOnce for ThreadRow {
                 None => d.children(time_text),
             });
         let on_click = self.on_click;
+        let flush = self.flush;
         // `.t3-thread { gap: var(--spacing-03); min-height: var(--size-lg);
         // padding: var(--spacing-03) var(--spacing-03) var(--spacing-03) var(--spacing-05) }`.
         press((id.clone(), "row"), &focus_handle)
@@ -933,8 +942,7 @@ impl RenderOnce for ThreadRow {
             .min_h(SIZE_LG.rems())
             .pt(rem(8.))
             .pb(rem(8.))
-            .pr(rem(8.))
-            .pl(rem(16.))
+            .when(!flush, |b| b.pr(rem(8.)).pl(rem(16.)))
             .bg(bg)
             .text_color(fg)
             .on_hover(track_hover(hover_store))

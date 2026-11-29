@@ -348,6 +348,7 @@ pub struct PullRequestTimeline {
     events: Vec<TimelineEvent>,
     add_label: SharedString,
     square_reactions: bool,
+    borderless_head: bool,
     on_add_to_thread: Option<IndexHandler>,
     on_react: Option<EventEmojiHandler>,
 }
@@ -360,6 +361,7 @@ impl PullRequestTimeline {
             events: Vec::new(),
             add_label: "Add to thread".into(),
             square_reactions: false,
+            borderless_head: false,
             on_add_to_thread: None,
             on_react: None,
         }
@@ -368,6 +370,13 @@ impl PullRequestTimeline {
     /// Square reaction pills (`true` on PR detail).
     pub fn square_reactions(mut self, square: bool) -> Self {
         self.square_reactions = square;
+        self
+    }
+
+    /// Omit the card header bottom divider and stop the spine at the last item
+    /// (`PullRequestDetail.dc.html` `.prd-main .t3-prtl*`).
+    pub fn borderless_head(mut self, borderless: bool) -> Self {
+        self.borderless_head = borderless;
         self
     }
 
@@ -403,8 +412,11 @@ impl RenderOnce for PullRequestTimeline {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let id = self.id.clone();
         let square_reactions = self.square_reactions;
+        let borderless_head = self.borderless_head;
+        let total = self.events.len();
         let secondary = color(ColorRole::TextSecondary);
         let items = self.events.into_iter().enumerate().map(|(i, e)| {
+            let is_last = i + 1 == total;
             let marker = if e.kind.is_card() {
                 e.marker.unwrap_or_else(|| {
                     let tone = e
@@ -443,8 +455,10 @@ impl RenderOnce for PullRequestTimeline {
                             .min_h(rem(40.))
                             .pl(rem(12.))
                             .pr(rem(4.))
-                            .border_b_1()
-                            .border_color(color(ColorRole::BorderSubtle01))
+                            .when(!borderless_head, |h| {
+                                h.border_b_1()
+                                    .border_color(color(ColorRole::BorderSubtle01))
+                            })
                             .text_color(secondary)
                             .child(
                                 // `.t3-prtl-head b { color: text-primary; font-size:
@@ -454,7 +468,11 @@ impl RenderOnce for PullRequestTimeline {
                                     .text_color(color(ColorRole::TextPrimary))
                                     .child(e.actor.clone()),
                             )
-                            .when_some(e.review, |this, r| this.child(ReviewDecisionBadge::new(r)))
+                            .when_some(e.review, |this, r| {
+                                this.child(
+                                    ReviewDecisionBadge::new(r).neutral_text(borderless_head),
+                                )
+                            })
                             .child(e.time.clone())
                             .child(div().flex_1())
                             .child(
@@ -469,7 +487,9 @@ impl RenderOnce for PullRequestTimeline {
                     )
                     .child(
                         sans(div(), 14., 400)
-                            .p(rem(12.))
+                            .px(rem(12.))
+                            .pb(rem(12.))
+                            .when(!borderless_head, |b| b.pt(rem(12.)))
                             .line_height(relative(1.42857))
                             .text_color(color(ColorRole::TextPrimary))
                             .child(match e.content {
@@ -511,9 +531,21 @@ impl RenderOnce for PullRequestTimeline {
                     .into_any_element()
             };
             div()
+                .relative()
                 .flex()
                 .gap(rem(12.))
-                .pb(rem(16.))
+                .when(!borderless_head || !is_last, |d| d.pb(rem(16.)))
+                .when(borderless_head && !is_last, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left(px(11.))
+                            .top(rem(24.))
+                            .bottom_0()
+                            .w(px(1.))
+                            .bg(color(ColorRole::BorderSubtle01)),
+                    )
+                })
                 .child(marker)
                 .child(content)
         });
@@ -522,15 +554,17 @@ impl RenderOnce for PullRequestTimeline {
             .flex()
             .flex_col()
             // `.t3-prtl::before { left: 11px; width: 1px; background: border-subtle-01 }`.
-            .child(
-                div()
-                    .absolute()
-                    .left(px(11.))
-                    .top_0()
-                    .bottom_0()
-                    .w(px(1.))
-                    .bg(color(ColorRole::BorderSubtle01)),
-            )
+            .when(!borderless_head, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(11.))
+                        .top_0()
+                        .bottom_0()
+                        .w(px(1.))
+                        .bg(color(ColorRole::BorderSubtle01)),
+                )
+            })
             .children(items)
     }
 }

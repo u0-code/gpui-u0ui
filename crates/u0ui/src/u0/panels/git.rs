@@ -643,6 +643,7 @@ impl Default for CommitComposerTexts {
 pub type MessageSetter = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
 type GenerateHandler = Rc<dyn Fn(MessageSetter, &mut Window, &mut App)>;
 type CommitHandler = Rc<dyn Fn(SharedString, Vec<SharedString>, &mut Window, &mut App)>;
+type ToggleStagedHandler = Rc<dyn Fn(SharedString, bool, &mut Window, &mut App)>;
 
 struct ComposerModel {
     staged: BTreeSet<SharedString>,
@@ -745,6 +746,11 @@ pub struct CommitComposer {
     branch: SharedString,
     ahead: usize,
     generating: bool,
+    message_state: Option<Entity<TextareaState>>,
+    unstaged: Option<BTreeSet<SharedString>>,
+    on_toggle_staged: Option<ToggleStagedHandler>,
+    push_variant: ButtonVariant,
+    warning: Option<AnyElement>,
     on_generate: Option<GenerateHandler>,
     on_commit: Option<CommitHandler>,
     on_commit_and_push: Option<CommitHandler>,
@@ -760,11 +766,50 @@ impl CommitComposer {
             branch: "main".into(),
             ahead: 0,
             generating: false,
+            message_state: None,
+            unstaged: None,
+            on_toggle_staged: None,
+            push_variant: ButtonVariant::Secondary,
+            warning: None,
             on_generate: None,
             on_commit: None,
             on_commit_and_push: None,
             texts: CommitComposerTexts::default(),
         }
+    }
+
+    /// Share the caller's [`TextareaState`] so external actions (Create PR,
+    /// shortcuts, Writer drafts) read and write the exact same buffer.
+    pub fn message_state(mut self, state: Entity<TextareaState>) -> Self {
+        self.message_state = Some(state);
+        self
+    }
+
+    /// Controlled unstaged paths (`left_out`): every file not in `paths` is staged.
+    pub fn unstaged<S: Into<SharedString>>(mut self, paths: impl IntoIterator<Item = S>) -> Self {
+        self.unstaged = Some(paths.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// File checkbox toggled (`onToggleStaged(path, staged)`).
+    pub fn on_toggle_staged(
+        mut self,
+        f: impl Fn(SharedString, bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_toggle_staged = Some(Rc::new(f));
+        self
+    }
+
+    /// Variant of the "Commit & push" button (`Secondary` by default; `Ghost` on `AsideGit`).
+    pub fn push_variant(mut self, variant: ButtonVariant) -> Self {
+        self.push_variant = variant;
+        self
+    }
+
+    /// Optional inline warning or notice rendered between the message box and actions.
+    pub fn warning(mut self, warning: impl IntoElement) -> Self {
+        self.warning = Some(warning.into_any_element());
+        self
     }
 
     /// The branch (`branch`, default `main`).
@@ -871,7 +916,19 @@ impl RenderOnce for CommitComposer {
         });
         let (staged, message) = {
             let m = model.read(cx);
-            (m.staged.clone(), m.message.clone())
+            let staged = match &self.unstaged {
+                Some(left_out) => paths
+                    .iter()
+                    .filter(|p| !left_out.contains(*p))
+                    .cloned()
+                    .collect(),
+                None => m.staged.clone(),
+            };
+            let message = self
+                .message_state
+                .clone()
+                .unwrap_or_else(|| m.message.clone());
+            (staged, message)
         };
         let text = message.read(cx).value().to_string();
         let enabled = can_commit(staged.len(), &text);
@@ -931,13 +988,21 @@ impl RenderOnce for CommitComposer {
             let toggle = {
                 let model = model.clone();
                 let path = f.path.clone();
-                move |_: &mut Window, cx: &mut App| {
-                    model.update(cx, |m, cx| {
-                        if !m.staged.remove(&path) {
-                            m.staged.insert(path.clone());
-                        }
-                        cx.notify();
-                    })
+                let on_toggle = self.on_toggle_staged.clone();
+                let controlled = self.unstaged.is_some();
+                move |w: &mut Window, cx: &mut App| {
+                    let next = !on;
+                    if !controlled {
+                        model.update(cx, |m, cx| {
+                            if !m.staged.remove(&path) {
+                                m.staged.insert(path.clone());
+                            }
+                            cx.notify();
+                        });
+                    }
+                    if let Some(cb) = &on_toggle {
+                        cb(path.clone(), next, w, cx);
+                    }
                 }
             };
             // `.g-cc-files label { display: flex; align-items: center; gap:
@@ -1128,7 +1193,7 @@ impl RenderOnce for CommitComposer {
             .child(commit(
                 "push",
                 self.texts.commit_and_push.clone(),
-                ButtonVariant::Secondary,
+                self.push_variant,
                 self.on_commit_and_push.clone(),
             ))
             .when(self.ahead > 0, |d| {
@@ -1157,6 +1222,9 @@ impl RenderOnce for CommitComposer {
                     .children(rows),
             )
             .child(msg)
+            .when_some(self.warning, |d, w| {
+                d.child(div().px(tokens::SPACING_04).pb(tokens::SPACING_03).child(w))
+            })
             .child(actions)
     }
 }

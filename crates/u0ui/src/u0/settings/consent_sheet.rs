@@ -14,7 +14,7 @@
 //! ```ignore
 //! ConsentSheet::new("consent").app_name("u0").on_continue(|level, _, _| {})
 //! ```
-use super::telemetry_preview::{Payload, TelemetryPreview};
+use super::telemetry_preview::{Payload, TelemetryLevel, TelemetryPreview, TelemetryPreviewTexts};
 use crate::{
     components::{Button, ButtonSize, ButtonVariant, overlay::floating_shadow},
     t3::craft::{rem, sans},
@@ -139,6 +139,7 @@ pub struct ConsentSheet {
     default_level: usize,
     payload: PayloadFn,
     texts: ConsentTexts,
+    telemetry_texts: Option<TelemetryPreviewTexts>,
     actions: ConsentActions,
     on_continue: Option<ContinueHandler>,
 }
@@ -152,6 +153,7 @@ impl ConsentSheet {
             default_level: 2,
             payload: Rc::new(sample_payload),
             texts: ConsentTexts::default(),
+            telemetry_texts: None,
             actions: ConsentActions::default(),
             on_continue: None,
         }
@@ -184,6 +186,12 @@ impl ConsentSheet {
     /// The user-facing strings.
     pub fn texts(mut self, texts: ConsentTexts) -> Self {
         self.texts = texts;
+        self
+    }
+
+    /// Localized strings for the embedded [`TelemetryPreview`].
+    pub fn telemetry_texts(mut self, texts: TelemetryPreviewTexts) -> Self {
+        self.telemetry_texts = Some(texts);
         self
     }
 
@@ -259,11 +267,16 @@ impl RenderOnce for ConsentSheet {
                         })
                     }),
             )
-            .child(TelemetryPreview::new(
-                (id.clone(), "tele"),
-                lvl as u32,
-                (self.payload)(lvl),
-            ))
+            .child({
+                let tele_level = if dialog {
+                    TelemetryLevel::Named(self.texts.levels[lvl].clone())
+                } else {
+                    TelemetryLevel::Number(lvl as u32)
+                };
+                TelemetryPreview::new((id.clone(), "tele"), tele_level, (self.payload)(lvl))
+                    .unbounded(dialog)
+                    .when_some(self.telemetry_texts, |p, t| p.texts(t))
+            })
             .child(actions(
                 &id,
                 self.actions,

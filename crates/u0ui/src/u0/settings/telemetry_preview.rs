@@ -245,6 +245,7 @@ pub struct TelemetryPreview {
     id: ElementId,
     level: TelemetryLevel,
     payload: Payload,
+    unbounded: bool,
     texts: TelemetryPreviewTexts,
 }
 
@@ -259,8 +260,15 @@ impl TelemetryPreview {
             id: id.into(),
             level: level.into(),
             payload,
+            unbounded: false,
             texts: TelemetryPreviewTexts::default(),
         }
+    }
+
+    /// Omit the 10rem max-height cap (`SetTelemetry` / `Dialogs` full JSON preview).
+    pub fn unbounded(mut self, unbounded: bool) -> Self {
+        self.unbounded = unbounded;
+        self
     }
 
     /// The user-facing strings.
@@ -317,12 +325,16 @@ impl RenderOnce for TelemetryPreview {
         // Home/End scroll it. The ring is the library's 2px inset `focus`.
         let focus = keyed_focus((id.clone(), "pre-focus"), window, cx);
         let ring = focus_visible(&focus, window);
-        let scrolls = f32::from(scroll.max_offset().y) > 0.;
+        let unbounded = self.unbounded;
+        let scrolls = !unbounded && f32::from(scroll.max_offset().y) > 0.;
         let key_scroll = scroll.clone();
         let pre = mono(div(), 12., 400)
             .id((id.clone(), "pre"))
             .track_focus(&focus.clone().tab_index(0).tab_stop(scrolls))
             .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                if unbounded {
+                    return;
+                }
                 let s = &key_scroll;
                 if let Some(y) = scroll_target(
                     e.keystroke.key.as_str(),
@@ -335,9 +347,12 @@ impl RenderOnce for TelemetryPreview {
                     cx.stop_propagation();
                 }
             })
-            .max_h(rem(MAX_HEIGHT))
-            .overflow_scroll()
-            .track_scroll(&scroll)
+            .when(!unbounded, |d| {
+                d.max_h(rem(MAX_HEIGHT))
+                    .overflow_scroll()
+                    .track_scroll(&scroll)
+            })
+            .when(unbounded, |d| d.overflow_x_scroll())
             .py(tokens::SPACING_03)
             .px(tokens::SPACING_04)
             .bg(color(ColorRole::Background))

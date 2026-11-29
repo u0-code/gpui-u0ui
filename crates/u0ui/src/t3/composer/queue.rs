@@ -11,9 +11,13 @@
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::t3::press::{self, rem};
 use crate::{icons::CarbonIcon, theme::color, tokens::ColorRole};
+use gpui_kit::Focusable as _;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    App, CursorStyle, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled,
-    Window, div, prelude::FluentBuilder as _,
+    App, AppContext as _, CursorStyle, ElementId, Entity, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement, RenderOnce, SharedString, Styled, Window, div,
+    prelude::FluentBuilder as _,
 };
 use std::rc::Rc;
 
@@ -84,6 +88,12 @@ pub struct QueuedRunsTexts {
     pub remove: SharedString,
     /// Earlier: move the row up one (with `on_earlier`).
     pub earlier: SharedString,
+    /// Inline edit Cancel button (`"Cancel"`).
+    pub cancel: SharedString,
+    /// Inline edit Save button (`"Save"`).
+    pub save: SharedString,
+    /// Inline edit input accessible label (`"The waiting message, being edited"`).
+    pub editing_aria: SharedString,
 }
 
 impl Default for QueuedRunsTexts {
@@ -96,11 +106,19 @@ impl Default for QueuedRunsTexts {
             edit: "Edit".into(),
             remove: "Remove from queue".into(),
             earlier: "Earlier".into(),
+            cancel: "Cancel".into(),
+            save: "Save".into(),
+            editing_aria: "The waiting message, being edited".into(),
         }
     }
 }
 
 type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+type SaveEditHandler = Rc<dyn Fn(usize, SharedString, &mut Window, &mut App)>;
+
+struct InlineEditState {
+    active: Option<(usize, Entity<InputState>)>,
+}
 
 /// The queued-runs list. See the module docs.
 #[derive(IntoElement)]
@@ -110,6 +128,8 @@ pub struct QueuedRunsControl {
     texts: QueuedRunsTexts,
     on_send_now: Option<IndexHandler>,
     on_edit: Option<IndexHandler>,
+    on_save_edit: Option<SaveEditHandler>,
+    on_cancel_edit: Option<IndexHandler>,
     on_remove: Option<IndexHandler>,
     on_earlier: Option<IndexHandler>,
     icon: CarbonIcon,
@@ -129,6 +149,8 @@ impl QueuedRunsControl {
             texts: QueuedRunsTexts::default(),
             on_send_now: None,
             on_edit: None,
+            on_save_edit: None,
+            on_cancel_edit: None,
             on_remove: None,
             on_earlier: None,
             icon: CarbonIcon::ListChecked,
@@ -202,6 +224,22 @@ impl QueuedRunsControl {
     /// `onEdit(i)`.
     pub fn on_edit(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_edit = Some(Rc::new(f));
+        self
+    }
+
+    /// Inline row edit (`ThreadComposer.dc.html` `.tc-later-row--edit`): clicking Edit
+    /// (or passing `QueuedRun::editing(true)`) turns the row into a field with Cancel and Save.
+    pub fn on_save_edit(
+        mut self,
+        f: impl Fn(usize, SharedString, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_save_edit = Some(Rc::new(f));
+        self
+    }
+
+    /// Optional callback when inline row editing is cancelled (`Esc` or Cancel).
+    pub fn on_cancel_edit(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_cancel_edit = Some(Rc::new(f));
         self
     }
 
@@ -298,11 +336,159 @@ impl RenderOnce for QueuedRunsControl {
                 )
                 .into_any_element()
         };
+        let inline_state = window.use_keyed_state((id.clone(), "inline-edit"), cx, |_, _| {
+            InlineEditState { active: None }
+        });
+        if self.on_save_edit.is_some() {
+            let ext_editing = self.items.iter().position(|it| it.editing);
+            let cur_idx = inline_state.read(cx).active.as_ref().map(|(k, _)| *k);
+            if let Some(target) = ext_editing
+                && cur_idx != Some(target)
+            {
+                let seed = self.items[target].text.clone();
+                let input = cx.new(|cx| InputState::new(window, cx).default_value(seed));
+                let focus = input.read(cx).focus_handle(cx);
+                window.defer(cx, move |w, cx| focus.focus(w, cx));
+                inline_state.update(cx, |s, _| s.active = Some((target, input)));
+            } else if let Some(cur) = cur_idx
+                && cur >= self.items.len()
+            {
+                inline_state.update(cx, |s, _| s.active = None);
+            }
+        }
+        let inline_active = inline_state
+            .read(cx)
+            .active
+            .as_ref()
+            .map(|(k, inp)| (*k, inp.clone()));
+        let item_texts: Vec<SharedString> = self.items.iter().map(|it| it.text.clone()).collect();
         let rows = open.then(|| {
             self.items
                 .into_iter()
                 .enumerate()
                 .map(|(i, item)| {
+                    if self.on_save_edit.is_some()
+                        && let Some((active_i, ref edit_input)) = inline_active
+                        && active_i == i
+                    {
+                        let edit_input = edit_input.clone();
+                        let save_cb = self.on_save_edit.clone();
+                        let cancel_cb = self.on_cancel_edit.clone();
+                        let st_cancel = inline_state.clone();
+                        let st_save = inline_state.clone();
+                        let st_key = inline_state.clone();
+                        let cancel_key = cancel_cb.clone();
+                        let save_key = save_cb.clone();
+                        let key_inp = edit_input.clone();
+                        let in_focus = edit_input.read(cx).focus_handle(cx).is_focused(window);
+                        // `.tc-later-row--edit { padding: 4px 4px 4px 8px }`,
+                        // `input { height: 32px; padding: 0 8px; border-bottom: 1px solid border-strong-01;
+                        // outline: 2px solid focus; background: field-01 }`.
+                        return div()
+                            .id((id.clone(), SharedString::from(format!("edit-row-{i}"))))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(rem(8.))
+                            .py(rem(4.))
+                            .pl(rem(8.))
+                            .pr(rem(4.))
+                            .border_t_1()
+                            .border_color(color(ColorRole::BorderSubtle01))
+                            .capture_key_down(move |e: &KeyDownEvent, w, cx| {
+                                match e.keystroke.key.as_str() {
+                                    "escape" => {
+                                        st_key.update(cx, |s, cx| {
+                                            s.active = None;
+                                            cx.notify();
+                                        });
+                                        if let Some(f) = &cancel_key {
+                                            f(i, w, cx);
+                                        }
+                                        cx.stop_propagation();
+                                    }
+                                    "enter" if !e.keystroke.modifiers.shift => {
+                                        let val: SharedString =
+                                            key_inp.read(cx).value().to_string().into();
+                                        st_key.update(cx, |s, cx| {
+                                            s.active = None;
+                                            cx.notify();
+                                        });
+                                        if let Some(f) = &save_key
+                                            && !val.trim().is_empty()
+                                        {
+                                            f(i, val, w, cx);
+                                        }
+                                        cx.stop_propagation();
+                                    }
+                                    _ => {}
+                                }
+                            })
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex()
+                                    .items_center()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(rem(32.))
+                                    .px(rem(8.))
+                                    .bg(color(ColorRole::Field01))
+                                    .border_b_1()
+                                    .border_color(color(ColorRole::BorderStrong01))
+                                    .child(
+                                        Input::new(&edit_input)
+                                            .appearance(false)
+                                            .with_size(gpui_kit::component::Size::XSmall)
+                                            .aria_label(texts.editing_aria.clone())
+                                            .p_0()
+                                            .w_full()
+                                            .text_size(rem(14.))
+                                            .line_height(rem(18.))
+                                            .text_color(color(ColorRole::TextPrimary)),
+                                    )
+                                    .when(in_focus, |d| d.child(press::ring())),
+                            )
+                            .child(
+                                Button::new(
+                                    (id.clone(), SharedString::from(format!("cancel-{i}"))),
+                                    texts.cancel.clone(),
+                                )
+                                .variant(ButtonVariant::Ghost)
+                                .size(ButtonSize::Sm)
+                                .on_click(move |_, w, cx| {
+                                    st_cancel.update(cx, |s, cx| {
+                                        s.active = None;
+                                        cx.notify();
+                                    });
+                                    if let Some(f) = &cancel_cb {
+                                        f(i, w, cx);
+                                    }
+                                }),
+                            )
+                            .child({
+                                let inp = edit_input.clone();
+                                Button::new(
+                                    (id.clone(), SharedString::from(format!("save-{i}"))),
+                                    texts.save.clone(),
+                                )
+                                .variant(ButtonVariant::Primary)
+                                .size(ButtonSize::Sm)
+                                .on_click(move |_, w, cx| {
+                                    let val: SharedString = inp.read(cx).value().to_string().into();
+                                    st_save.update(cx, |s, cx| {
+                                        s.active = None;
+                                        cx.notify();
+                                    });
+                                    if let Some(f) = &save_cb
+                                        && !val.trim().is_empty()
+                                    {
+                                        f(i, val, w, cx);
+                                    }
+                                })
+                            })
+                            .into_any_element();
+                    }
                     let sub = if let Some(note) = item.note.clone() {
                         // `.tc-later-row small { font-size: 12px; line-height: 16px;
                         // color: text-secondary }`, `.tc-later-err { color: text-error }`.
@@ -357,7 +543,26 @@ impl RenderOnce for QueuedRunsControl {
                         })
                     };
                     let send = self.on_send_now.clone();
-                    let edit = self.on_edit.clone();
+                    let edit: Option<IndexHandler> = if self.on_save_edit.is_some() {
+                        let st = inline_state.clone();
+                        let seed = item_texts[i].clone();
+                        let ext_edit = self.on_edit.clone();
+                        Some(Rc::new(move |idx, window, cx| {
+                            let input = cx
+                                .new(|cx| InputState::new(window, cx).default_value(seed.clone()));
+                            let focus = input.read(cx).focus_handle(cx);
+                            focus.focus(window, cx);
+                            st.update(cx, |s, cx| {
+                                s.active = Some((idx, input));
+                                cx.notify();
+                            });
+                            if let Some(f) = &ext_edit {
+                                f(idx, window, cx);
+                            }
+                        }))
+                    } else {
+                        self.on_edit.clone()
+                    };
                     let remove = self.on_remove.clone();
                     let earlier = self.on_earlier.clone().filter(|_| i > 0);
                     // `.t3-queue-item { display: flex; align-items: center; gap: spacing-03;
@@ -470,6 +675,7 @@ impl RenderOnce for QueuedRunsControl {
                             .size(ButtonSize::Sm)
                             .when_some(remove, |b, f| b.on_click(move |_, w, cx| f(i, w, cx))),
                         )
+                        .into_any_element()
                 })
                 .collect::<Vec<_>>()
         });

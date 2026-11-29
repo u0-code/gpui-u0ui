@@ -240,13 +240,14 @@ impl ApprovalCard {
 
         let mut body: Vec<AnyElement> = Vec::new();
         if !self.detail.is_empty() {
-            // `.pmc-detail { padding: 8px 12px; background: field-01; font-family: mono;
-            // font-size: 14px; line-height: 20px; white-space: pre-wrap }`.
+            // `.pmc-detail { padding: 8px 12px; font-family: mono; font-size: 14px;
+            // line-height: 20px; white-space: pre-wrap }`: contextual `layer-02`
+            // (`field-02`) so it contrasts with the `layer-01` card in every theme.
             body.push(
                 div()
                     .px(rem(12.))
                     .py(rem(8.))
-                    .bg(color(ColorRole::Field01))
+                    .bg(color(ColorRole::Layer02))
                     .font(font(FontFamilyKey::Mono, 400))
                     .text_size(rem(14.))
                     .line_height(rem(20.))
