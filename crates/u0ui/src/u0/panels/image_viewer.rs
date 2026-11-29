@@ -183,6 +183,7 @@ pub struct ImageViewer {
     name: SharedString,
     width: u32,
     height: u32,
+    fill: bool,
     placeholder: Option<Background>,
     texts: ImageViewerTexts,
 }
@@ -197,9 +198,16 @@ impl ImageViewer {
             name: name.into(),
             width: 0,
             height: 0,
+            fill: false,
             placeholder: None,
             texts: ImageViewerTexts::default(),
         }
+    }
+
+    /// Fill the parent flex column vertically instead of clamping the stage to `14rem`.
+    pub fn fill(mut self, fill: bool) -> Self {
+        self.fill = fill;
+        self
     }
 
     /// The image (`src`).
@@ -416,10 +424,17 @@ impl RenderOnce for ImageViewer {
         let up = drag.clone();
         let pan = scroll.clone();
         let start = scroll.clone();
+        let fill = self.fill;
         let stage = div()
             .id((id.clone(), "stage"))
             .relative()
-            .h(rem(STAGE_HEIGHT))
+            .map(|d| {
+                if fill {
+                    d.flex_1().min_h_0()
+                } else {
+                    d.h(rem(STAGE_HEIGHT))
+                }
+            })
             .overflow_scroll()
             .track_scroll(&scroll)
             .when_some(stage_bg.solid(), |s, c| s.bg(c))
@@ -465,6 +480,7 @@ impl RenderOnce for ImageViewer {
             .flex()
             .flex_col()
             .min_w_0()
+            .when(fill, |d| d.flex_1().h_full().min_h_0())
             .bg(color(ColorRole::Layer01))
             .child(head)
             .child(stage)

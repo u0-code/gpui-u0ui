@@ -174,8 +174,12 @@ pub struct PdfViewer {
     pages: u32,
     page: Option<u32>,
     default_page: u32,
+    fill: bool,
+    bare_sheet: bool,
     on_page_change: Option<PageHandler>,
     render_page: Option<RenderPage>,
+    render_thumb: Option<RenderPage>,
+    trailing: Option<AnyElement>,
     texts: PdfViewerTexts,
 }
 
@@ -188,10 +192,41 @@ impl PdfViewer {
             pages: pages.max(1),
             page: None,
             default_page: 1,
+            fill: false,
+            bare_sheet: false,
             on_page_change: None,
             render_page: None,
+            render_thumb: None,
+            trailing: None,
             texts: PdfViewerTexts::default(),
         }
+    }
+
+    /// Fill the parent flex column vertically instead of clamping to `16rem`.
+    pub fn fill(mut self, fill: bool) -> Self {
+        self.fill = fill;
+        self
+    }
+
+    /// Omit the `8%` placeholder padding so a rasterized page image fills the sheet edge-to-edge.
+    pub fn bare_sheet(mut self, bare: bool) -> Self {
+        self.bare_sheet = bare;
+        self
+    }
+
+    /// Render real page thumbnails in the left rail (`1..=pages`).
+    pub fn render_thumb(
+        mut self,
+        f: impl Fn(u32, &mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        self.render_thumb = Some(Rc::new(f));
+        self
+    }
+
+    /// Optional trailing element in the header bar (e.g. `"Open in default app"`).
+    pub fn trailing(mut self, el: impl IntoElement) -> Self {
+        self.trailing = Some(el.into_any_element());
+        self
     }
 
     /// The shown page, controlled (`page`).
@@ -246,7 +281,7 @@ fn bars(n: usize, first: usize, h: f32, ink: Hsla) -> Vec<AnyElement> {
 
 /// `.g-pdf-sheet--sm { width: 2.75rem; padding: 6px; gap: 3px } .g-pdf-sheet--sm i
 /// { height: 2px }` (three bars), ringed when its page is current.
-fn small_sheet(on: bool) -> impl IntoElement {
+fn small_sheet(on: bool, custom: Option<AnyElement>) -> impl IntoElement {
     let (paper, _, bar) = paper();
     let mut shadow = sheet_shadow();
     if on {
@@ -259,17 +294,19 @@ fn small_sheet(on: bool) -> impl IntoElement {
             inset: false,
         }];
     }
-    div()
+    let d = div()
         .flex()
         .flex_col()
         .flex_none()
-        .gap(px(3.))
         .w(rem(44.))
         .h(rem(44. * A4))
-        .p(px(6.))
         .bg(paper)
         .shadow(shadow)
-        .children(bars(3, 1, 2., bar))
+        .overflow_hidden();
+    match custom {
+        Some(el) => d.child(el),
+        None => d.gap(px(3.)).p(px(6.)).children(bars(3, 1, 2., bar)),
+    }
 }
 
 impl RenderOnce for PdfViewer {
@@ -416,22 +453,14 @@ impl RenderOnce for PdfViewer {
                 CarbonIcon::ZoomIn,
                 false,
                 Some(zoom_by(true)),
-            ));
+            ))
+            .when_some(self.trailing, |h, el| h.child(sep()).child(el));
 
         // `.g-pdf-thumbs { gap: var(--spacing-03); width: 4.5rem; padding:
         // var(--spacing-03); border-right: 1px solid var(--border-subtle-01) }`.
-        let thumbs = div()
-            .id((id.clone(), "thumbs"))
-            .flex()
-            .flex_col()
-            .flex_none()
-            .gap(tokens::SPACING_03)
-            .w(rem(72.))
-            .p(tokens::SPACING_03)
-            .overflow_y_scroll()
-            .border_r_1()
-            .border_color(color(ColorRole::BorderSubtle01))
-            .children((1..=pages).map(|n| {
+        let render_thumb = self.render_thumb.clone();
+        let thumbs: Vec<_> = (1..=pages)
+            .map(|n| {
                 let tid: ElementId = (id.clone(), SharedString::from(format!("thumb-{n}"))).into();
                 let focus = keyed_focus((tid.clone(), "focus"), window, cx);
                 let ring = focus_visible(&focus, window);
@@ -439,6 +468,7 @@ impl RenderOnce for PdfViewer {
                 let over = *hovered.read(cx);
                 let on = n == page;
                 let select = go(n);
+                let custom = render_thumb.as_ref().map(|f| f(n, window, cx));
                 // `.g-pdf-thumb { flex-direction: column; align-items: center;
                 // gap: 2px; padding: var(--spacing-02); font-size: 0.6875rem;
                 // color: var(--text-secondary) }`, hover `layer-hover-01`,
@@ -469,12 +499,27 @@ impl RenderOnce for PdfViewer {
                         })
                     })
                     .on_click(move |_, w, cx| select(w, cx))
-                    .child(small_sheet(on))
+                    .child(small_sheet(on, custom))
                     .child(n.to_string())
                     .when(ring, |b| b.child(focus_ring()))
-            }));
+            })
+            .collect();
+        let thumbs = div()
+            .id((id.clone(), "thumbs"))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(tokens::SPACING_03)
+            .w(rem(72.))
+            .p(tokens::SPACING_03)
+            .overflow_y_scroll()
+            .border_r_1()
+            .border_color(color(ColorRole::BorderSubtle01))
+            .children(thumbs);
 
-        let (sw, sh) = sheet_size(zoom);
+        let base_h = if self.fill { 480. } else { BODY_HEIGHT };
+        let sh = (base_h - 2. * STAGE_PAD) * zoom as f32 / 100.;
+        let sw = sh / A4;
         let (paper, ink, bar) = paper();
         let content = match &self.render_page {
             Some(f) => f(page, window, cx),
@@ -500,7 +545,7 @@ impl RenderOnce for PdfViewer {
             .flex_none()
             .w(rem(sw))
             .h(rem(sh))
-            .p(rem(sw * 0.08))
+            .when(!self.bare_sheet, |d| d.p(rem(sw * 0.08)))
             .bg(paper)
             .text_color(ink)
             .shadow(sheet_shadow())
@@ -524,17 +569,25 @@ impl RenderOnce for PdfViewer {
                     .child(sheet),
             );
 
+        let fill = self.fill;
         div()
             .id(id)
             .flex()
             .flex_col()
             .min_w_0()
+            .when(fill, |d| d.flex_1().h_full().min_h_0())
             .bg(color(ColorRole::Layer01))
             .child(head)
             .child(
                 div()
                     .flex()
-                    .h(rem(BODY_HEIGHT))
+                    .map(|d| {
+                        if fill {
+                            d.flex_1()
+                        } else {
+                            d.h(rem(BODY_HEIGHT))
+                        }
+                    })
                     .min_h_0()
                     .child(thumbs)
                     .child(stage),
