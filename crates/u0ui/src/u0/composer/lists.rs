@@ -490,12 +490,16 @@ impl Default for MentionListTexts {
     }
 }
 
+type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
 /// The `@` mention popup. See the module docs.
 #[derive(IntoElement)]
 pub struct MentionList {
+    id: ElementId,
     query: SharedString,
     groups: Vec<MentionGroup>,
     active_index: usize,
+    on_select: Option<IndexHandler>,
     texts: MentionListTexts,
 }
 
@@ -506,16 +510,30 @@ impl MentionList {
         groups: impl IntoIterator<Item = MentionGroup>,
     ) -> Self {
         Self {
+            id: "mention-list".into(),
             query: query.into(),
             groups: groups.into_iter().collect(),
             active_index: 0,
+            on_select: None,
             texts: MentionListTexts::default(),
         }
+    }
+
+    /// A stable element id (`"mention-list"` by default).
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
+        self
     }
 
     /// The highlighted row, counted across groups (`activeIndex`).
     pub fn active_index(mut self, index: usize) -> Self {
         self.active_index = index;
+        self
+    }
+
+    /// Row `index` (counted across groups) was clicked (`onSelect`).
+    pub fn on_select(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_select = Some(Rc::new(f));
         self
     }
 
@@ -527,7 +545,8 @@ impl MentionList {
 }
 
 impl RenderOnce for MentionList {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = self.id;
         let mut i = 0usize;
         let any = self.groups.iter().any(|g| !g.items.is_empty());
         let groups: Vec<_> = self
@@ -538,13 +557,31 @@ impl RenderOnce for MentionList {
                     .items
                     .iter()
                     .map(|it| {
-                        let on = i == self.active_index;
+                        let idx = i;
+                        let on = idx == self.active_index;
                         i += 1;
+                        let rid: ElementId =
+                            (id.clone(), SharedString::from(format!("opt-{idx}"))).into();
+                        let hovered =
+                            window.use_keyed_state((rid.clone(), "hover"), cx, |_, _| false);
+                        let over = *hovered.read(cx);
+                        let on_select = self.on_select.clone();
                         let glyph = it.icon.unwrap_or(match g.kind {
                             MentionKind::Session => CarbonIcon::Chat,
                             MentionKind::File => CarbonIcon::Document,
                         });
-                        option(on, false)
+                        option(on, over)
+                            .id(rid)
+                            .when(on_select.is_some(), |d| d.cursor(CursorStyle::PointingHand))
+                            .on_hover(move |h, _, cx| {
+                                hovered.update(cx, |v, cx| {
+                                    if *v != *h {
+                                        *v = *h;
+                                        cx.notify();
+                                    }
+                                })
+                            })
+                            .when_some(on_select, |d, f| d.on_click(move |_, w, cx| f(idx, w, cx)))
                             .child(
                                 Icon::carbon(glyph)
                                     .size_length(rem(16.))

@@ -49,7 +49,7 @@ pub fn row_look(active: bool, hovered: bool) -> (Option<Hsla>, bool) {
 /// `.g-pitem, .g-fres { display: flex; align-items: center; gap:
 /// var(--spacing-03); height: var(--density-row-md); padding: 0
 /// var(--spacing-04); font-size: 0.875rem; color: var(--text-primary) }`.
-fn row(id: ElementId, active: bool, hovered: bool) -> gpui_kit::Stateful<Div> {
+fn row(id: ElementId, active: bool, hovered: bool, bar_width: f32) -> gpui_kit::Stateful<Div> {
     let (bg, bar) = row_look(active, hovered);
     sans(div(), 14., 400)
         .id(id)
@@ -69,7 +69,7 @@ fn row(id: ElementId, active: bool, hovered: bool) -> gpui_kit::Stateful<Div> {
                     .top_0()
                     .bottom_0()
                     .left_0()
-                    .w(px(2.))
+                    .w(px(bar_width))
                     .bg(color(ColorRole::BorderInteractive)),
             )
         })
@@ -114,6 +114,7 @@ pub struct PaletteItem {
     shortcut: Option<SharedString>,
     chevron: bool,
     active: bool,
+    bar_width: f32,
     on_select: Option<Handler>,
 }
 
@@ -128,8 +129,15 @@ impl PaletteItem {
             shortcut: None,
             chevron: false,
             active: false,
+            bar_width: 2.,
             on_select: None,
         }
+    }
+
+    /// Active start-bar width in px (`2.` by default; `3.` on `Palette.dc.html`).
+    pub fn bar_width(mut self, width: f32) -> Self {
+        self.bar_width = width;
+        self
     }
 
     /// `icon`.
@@ -173,7 +181,7 @@ impl RenderOnce for PaletteItem {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (over, on_hover) = hover_state((self.id.clone(), "hover").into(), window, cx);
         let select = self.on_select.clone();
-        row(self.id, self.active, over)
+        row(self.id, self.active, over, self.bar_width)
             .on_hover(on_hover)
             .on_click(move |_, w, cx| {
                 if let Some(f) = &select {
@@ -229,6 +237,7 @@ pub struct FileResultRow {
     path: SharedString,
     query: SharedString,
     active: bool,
+    bar_width: f32,
     kind: Option<SharedString>,
     on_select: Option<Handler>,
 }
@@ -245,9 +254,16 @@ impl FileResultRow {
             path: path.into(),
             query: query.into(),
             active: false,
+            bar_width: 2.,
             kind: None,
             on_select: None,
         }
+    }
+
+    /// Active start-bar width in px (`2.` by default; `3.` on `Palette.dc.html`).
+    pub fn bar_width(mut self, width: f32) -> Self {
+        self.bar_width = width;
+        self
     }
 
     /// The keyboard-highlighted row (`active`).
@@ -274,7 +290,7 @@ impl RenderOnce for FileResultRow {
         let (over, on_hover) = hover_state((self.id.clone(), "hover").into(), window, cx);
         let (file, dir, fh, dh) = file_result_hits(&self.path, &self.query);
         let select = self.on_select.clone();
-        row(self.id, self.active, over)
+        row(self.id, self.active, over, self.bar_width)
             .on_hover(on_hover)
             .on_click(move |_, w, cx| {
                 if let Some(f) = &select {
