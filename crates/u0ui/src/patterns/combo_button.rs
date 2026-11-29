@@ -101,6 +101,7 @@ pub struct ComboButton {
     size: ComboButtonSize,
     compact: bool,
     label_style: Option<TypeStyle>,
+    text_color: Option<gpui_kit::Hsla>,
     leading: Vec<AnyElement>,
     disabled: bool,
     open: Option<bool>,
@@ -121,6 +122,7 @@ impl ComboButton {
             size: ComboButtonSize::Lg,
             compact: false,
             label_style: None,
+            text_color: None,
             leading: Vec::new(),
             disabled: false,
             open: None,
@@ -145,6 +147,12 @@ impl ComboButton {
     /// Override the primary action label's Carbon `TypeStyle` (e.g. `TypeStyle::Code01`).
     pub fn label_style(mut self, style: TypeStyle) -> Self {
         self.label_style = Some(style);
+        self
+    }
+
+    /// Paint the primary action label in `ink` while enabled (e.g. `TextPrimary` on a ghost split button).
+    pub fn text_color(mut self, ink: gpui_kit::Hsla) -> Self {
+        self.text_color = Some(ink);
         self
     }
 
@@ -218,6 +226,9 @@ impl RenderOnce for ComboButton {
             .full_width(!self.compact);
         if let Some(style) = self.label_style {
             action = action.label_style(style);
+        }
+        if let Some(ink) = self.text_color {
+            action = action.text_color(ink);
         }
         for el in self.leading {
             action = action.leading(el);

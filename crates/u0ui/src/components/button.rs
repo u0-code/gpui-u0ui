@@ -570,6 +570,7 @@ pub struct Button {
     density: Option<Density>,
     icon: Option<Icon>,
     icon_color: Option<Hsla>,
+    text_color: Option<Hsla>,
     fill: Option<Hsla>,
     icon_only: bool,
     disabled: bool,
@@ -602,6 +603,7 @@ impl Button {
             density: None,
             icon: None,
             icon_color: None,
+            text_color: None,
             fill: None,
             icon_only: false,
             disabled: false,
@@ -674,6 +676,14 @@ impl Button {
     /// var(--icon-secondary) }`. A disabled button keeps its disabled ink.
     pub fn icon_color(mut self, ink: Hsla) -> Self {
         self.icon_color = Some(ink);
+        self
+    }
+
+    /// Paint the label in `ink` while the button is enabled, for a context
+    /// rule such as `.tb-run .t3-split-main { color: var(--text-primary) }`.
+    /// A disabled button keeps its disabled ink.
+    pub fn text_color(mut self, ink: Hsla) -> Self {
+        self.text_color = Some(ink);
         self
     }
 
@@ -886,6 +896,9 @@ impl RenderOnce for Button {
         };
         if let Some(ink) = self.icon_color.filter(|_| !self.disabled) {
             look.icon = ink;
+        }
+        if let Some(ink) = self.text_color.filter(|_| !self.disabled) {
+            look.text = ink;
         }
         if let Some(fill) = self.fill.filter(|_| !self.disabled) {
             look.background = fill;
