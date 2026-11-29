@@ -709,13 +709,15 @@ impl RenderOnce for WorkingIndicator {
                     .text_color(helper)
                     .child(SharedString::from(fmt_elapsed(t))),
             )
-            .child(Kbd::new(self.key))
-            .child(
-                div()
-                    .text_size(rem(12.))
-                    .text_color(helper)
-                    .child(self.hint),
-            )
+            .when(!self.key.is_empty(), |d| d.child(Kbd::new(self.key)))
+            .when(!self.hint.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(rem(12.))
+                        .text_color(helper)
+                        .child(self.hint),
+                )
+            })
             .min_w_0()
     }
 }
