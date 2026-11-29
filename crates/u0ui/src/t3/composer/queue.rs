@@ -350,8 +350,8 @@ impl RenderOnce for QueuedRunsControl {
                 let focus = input.read(cx).focus_handle(cx);
                 window.defer(cx, move |w, cx| focus.focus(w, cx));
                 inline_state.update(cx, |s, _| s.active = Some((target, input)));
-            } else if let Some(cur) = cur_idx
-                && cur >= self.items.len()
+            } else if (self.on_edit.is_some() && ext_editing.is_none() && cur_idx.is_some())
+                || cur_idx.is_some_and(|cur| cur >= self.items.len())
             {
                 inline_state.update(cx, |s, _| s.active = None);
             }
@@ -378,6 +378,7 @@ impl RenderOnce for QueuedRunsControl {
                         let st_save = inline_state.clone();
                         let st_key = inline_state.clone();
                         let cancel_key = cancel_cb.clone();
+                        let cancel_save = cancel_cb.clone();
                         let save_key = save_cb.clone();
                         let key_inp = edit_input.clone();
                         let in_focus = edit_input.read(cx).focus_handle(cx).is_focused(window);
@@ -414,10 +415,12 @@ impl RenderOnce for QueuedRunsControl {
                                             s.active = None;
                                             cx.notify();
                                         });
-                                        if let Some(f) = &save_key
-                                            && !val.trim().is_empty()
-                                        {
-                                            f(i, val, w, cx);
+                                        if !val.trim().is_empty() {
+                                            if let Some(f) = &save_key {
+                                                f(i, val, w, cx);
+                                            }
+                                        } else if let Some(f) = &cancel_key {
+                                            f(i, w, cx);
                                         }
                                         cx.stop_propagation();
                                     }
@@ -480,10 +483,12 @@ impl RenderOnce for QueuedRunsControl {
                                         s.active = None;
                                         cx.notify();
                                     });
-                                    if let Some(f) = &save_cb
-                                        && !val.trim().is_empty()
-                                    {
-                                        f(i, val, w, cx);
+                                    if !val.trim().is_empty() {
+                                        if let Some(f) = &save_cb {
+                                            f(i, val, w, cx);
+                                        }
+                                    } else if let Some(f) = &cancel_save {
+                                        f(i, w, cx);
                                     }
                                 })
                             })
