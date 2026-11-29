@@ -35,7 +35,7 @@ use gpui_kit::{
     KeyboardClickEvent, MouseButton, ParentElement, RenderOnce, SharedString,
     StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// One option of a question (`{ label, description, default }`).
@@ -71,7 +71,7 @@ impl InputOption {
     }
 }
 
-/// One question (`{ question, options, allowOther }`).
+/// One question (`{ question, options, allowOther, multiple }`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InputQuestion {
     /// `question`.
@@ -80,6 +80,8 @@ pub struct InputQuestion {
     pub options: Vec<InputOption>,
     /// `allowOther`: a free answer after the options.
     pub allow_other: bool,
+    /// `multiple`: allow choosing more than one option (joined by `\n` on submit).
+    pub multiple: bool,
 }
 
 impl InputQuestion {
@@ -89,6 +91,7 @@ impl InputQuestion {
             question: question.into(),
             options,
             allow_other: false,
+            multiple: false,
         }
     }
 
@@ -97,13 +100,21 @@ impl InputQuestion {
         self.allow_other = allow;
         self
     }
+
+    /// Allow toggling multiple options before submitting.
+    pub fn multiple(mut self, multiple: bool) -> Self {
+        self.multiple = multiple;
+        self
+    }
 }
 
-/// A chosen answer: an option's label or the free answer.
+/// A chosen answer: an option's label, a multi-select set, or the free answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
     /// Option label.
     Option(SharedString),
+    /// Multiple option labels.
+    Multiple(BTreeSet<SharedString>),
     /// The free answer (`__other`).
     Other,
 }
@@ -154,16 +165,26 @@ pub struct InputProgress {
 }
 
 impl InputProgress {
-    /// Seeded with each question's `default` option.
+    /// Seeded with each question's `default` option(s).
     pub fn new(questions: &[InputQuestion]) -> Self {
         let answers = questions
             .iter()
             .enumerate()
             .filter_map(|(k, q)| {
-                q.options
-                    .iter()
-                    .find(|o| o.default)
-                    .map(|o| (k, Answer::Option(o.label.clone())))
+                if q.multiple {
+                    let set: BTreeSet<SharedString> = q
+                        .options
+                        .iter()
+                        .filter(|o| o.default)
+                        .map(|o| o.label.clone())
+                        .collect();
+                    (!set.is_empty()).then_some((k, Answer::Multiple(set)))
+                } else {
+                    q.options
+                        .iter()
+                        .find(|o| o.default)
+                        .map(|o| (k, Answer::Option(o.label.clone())))
+                }
             })
             .collect();
         Self { index: 0, answers }
@@ -174,6 +195,7 @@ impl InputProgress {
     pub fn ready(&self, i: usize, other: &str) -> bool {
         match self.answers.get(&i) {
             Some(Answer::Option(_)) => true,
+            Some(Answer::Multiple(set)) => !set.is_empty() || !other.trim().is_empty(),
             Some(Answer::Other) => !other.trim().is_empty(),
             None => false,
         }
@@ -341,6 +363,7 @@ impl RenderOnce for UserInputCard {
         let submit: Handler = {
             let progress = progress.clone();
             let fields = fields.clone();
+            let questions = questions.clone();
             let on_submit = self.on_submit.clone();
             Rc::new(move |window, cx| {
                 let other: Vec<String> = fields
@@ -368,6 +391,23 @@ impl RenderOnce for UserInputCard {
                             *k,
                             match a {
                                 Answer::Option(label) => label.clone(),
+                                Answer::Multiple(set) => {
+                                    let mut parts: Vec<String> = questions
+                                        .get(*k)
+                                        .map(|q| {
+                                            q.options
+                                                .iter()
+                                                .filter(|o| set.contains(&o.label))
+                                                .map(|o| o.label.to_string())
+                                                .collect()
+                                        })
+                                        .unwrap_or_default();
+                                    let extra = other[*k].trim();
+                                    if !extra.is_empty() {
+                                        parts.push(extra.to_string());
+                                    }
+                                    parts.join("\n").into()
+                                }
                                 Answer::Other => other[*k].clone().into(),
                             },
                         )
@@ -378,11 +418,33 @@ impl RenderOnce for UserInputCard {
                 }
             })
         };
+        let multiple = question.multiple;
         let choose = {
             let progress = progress.clone();
             move |answer: Answer, cx: &mut App| {
                 progress.update(cx, |p, cx| {
-                    p.answers.insert(i, answer);
+                    match (multiple, answer) {
+                        (true, Answer::Option(label)) => {
+                            let mut set = match p.answers.remove(&i) {
+                                Some(Answer::Multiple(s)) => s,
+                                _ => BTreeSet::new(),
+                            };
+                            if !set.remove(&label) {
+                                set.insert(label);
+                            }
+                            if !set.is_empty() {
+                                p.answers.insert(i, Answer::Multiple(set));
+                            }
+                        }
+                        (true, Answer::Other) => {
+                            if !matches!(p.answers.get(&i), Some(Answer::Multiple(_))) {
+                                p.answers.insert(i, Answer::Multiple(BTreeSet::new()));
+                            }
+                        }
+                        (_, a) => {
+                            p.answers.insert(i, a);
+                        }
+                    }
                     cx.notify();
                 })
             }
@@ -398,7 +460,11 @@ impl RenderOnce for UserInputCard {
         };
         let mut options: Vec<AnyElement> = Vec::new();
         for (k, option) in question.options.iter().enumerate() {
-            let on = chosen == Some(Answer::Option(option.label.clone()));
+            let on = match chosen.as_ref() {
+                Some(Answer::Option(l)) => l == &option.label,
+                Some(Answer::Multiple(set)) => set.contains(&option.label),
+                _ => false,
+            };
             let (hovered, hover) = press::hover(
                 (id.clone(), SharedString::from(format!("opt-hover-{i}-{k}"))),
                 window,
@@ -600,7 +666,28 @@ impl RenderOnce for UserInputCard {
                 cx.stop_propagation();
                 let set = |answer: Answer, cx: &mut App| {
                     key_progress.update(cx, |p, cx| {
-                        p.answers.insert(i, answer);
+                        match (multiple, answer) {
+                            (true, Answer::Option(label)) => {
+                                let mut s = match p.answers.remove(&i) {
+                                    Some(Answer::Multiple(s)) => s,
+                                    _ => BTreeSet::new(),
+                                };
+                                if !s.remove(&label) {
+                                    s.insert(label);
+                                }
+                                if !s.is_empty() {
+                                    p.answers.insert(i, Answer::Multiple(s));
+                                }
+                            }
+                            (true, Answer::Other) => {
+                                if !matches!(p.answers.get(&i), Some(Answer::Multiple(_))) {
+                                    p.answers.insert(i, Answer::Multiple(BTreeSet::new()));
+                                }
+                            }
+                            (_, a) => {
+                                p.answers.insert(i, a);
+                            }
+                        }
                         cx.notify();
                     })
                 };
@@ -618,6 +705,7 @@ impl RenderOnce for UserInputCard {
                         }
                         let current = match key_progress.read(cx).answers.get(&i) {
                             Some(Answer::Option(l)) => labels.iter().position(|x| x == l),
+                            Some(Answer::Multiple(s)) => labels.iter().position(|x| s.contains(x)),
                             Some(Answer::Other) => Some(option_count),
                             None => None,
                         };
@@ -626,10 +714,14 @@ impl RenderOnce for UserInputCard {
                             None => 0,
                         };
                         if next < option_count {
-                            set(Answer::Option(labels[next].clone()), cx);
+                            if !multiple {
+                                set(Answer::Option(labels[next].clone()), cx);
+                            }
                             window.focus(&key_focus[next.min(key_focus.len() - 1)], cx);
                         } else {
-                            set(Answer::Other, cx);
+                            if !multiple {
+                                set(Answer::Other, cx);
+                            }
                             key_other.update(cx, |s, cx| s.focus(window, cx));
                         }
                     }

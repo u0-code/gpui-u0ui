@@ -92,6 +92,7 @@ pub struct TurnChanges {
     id: ElementId,
     files: Vec<TurnFile>,
     texts: TurnChangesTexts,
+    review_variant: ButtonVariant,
     on_review: Option<Handler>,
     on_undo: Option<Handler>,
     on_open_file: Option<PathHandler>,
@@ -104,6 +105,7 @@ impl TurnChanges {
             id: id.into(),
             files,
             texts: TurnChangesTexts::default(),
+            review_variant: ButtonVariant::Tertiary,
             on_review: None,
             on_undo: None,
             on_open_file: None,
@@ -113,6 +115,12 @@ impl TurnChanges {
     /// Replace the strings (`reviewLabel`, `undoLabel`).
     pub fn texts(mut self, texts: TurnChangesTexts) -> Self {
         self.texts = texts;
+        self
+    }
+
+    /// Override the review action button variant (`Tertiary` by default; `Ghost` on `Thread.dc.html`).
+    pub fn review_variant(mut self, variant: ButtonVariant) -> Self {
+        self.review_variant = variant;
         self
     }
 
@@ -180,7 +188,7 @@ impl RenderOnce for TurnChanges {
             })
             .child(
                 Button::new((id.clone(), "review"), texts.review.clone())
-                    .variant(ButtonVariant::Tertiary)
+                    .variant(self.review_variant)
                     .size(ButtonSize::Sm)
                     .when_some(review, |b, f| b.on_click(move |_, w, cx| f(w, cx))),
             );
