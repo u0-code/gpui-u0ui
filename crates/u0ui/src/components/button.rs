@@ -585,7 +585,9 @@ pub struct Button {
     tab_index: isize,
     focus_handle: Option<FocusHandle>,
     on_click: Option<ClickHandler>,
+    leading: Vec<AnyElement>,
     trailing: Vec<AnyElement>,
+    label_style: Option<TypeStyle>,
 }
 
 impl Button {
@@ -615,8 +617,22 @@ impl Button {
             tab_index: 0,
             focus_handle: None,
             on_click: None,
+            leading: Vec::new(),
             trailing: Vec::new(),
+            label_style: None,
         }
+    }
+
+    /// Content before the label inside the button (such as a status dot).
+    pub fn leading(mut self, element: impl IntoElement) -> Self {
+        self.leading.push(element.into_any_element());
+        self
+    }
+
+    /// Override the button label's Carbon `TypeStyle` (e.g. `TypeStyle::Code01`).
+    pub fn label_style(mut self, style: TypeStyle) -> Self {
+        self.label_style = Some(style);
+        self
     }
 
     /// Does nothing: text-only, non-ghost buttons end at
@@ -914,7 +930,7 @@ impl RenderOnce for Button {
             .flex_row()
             .flex_shrink_0()
             .whitespace_nowrap()
-            .type_style(TypeStyle::BodyCompact01)
+            .type_style(self.label_style.unwrap_or(TypeStyle::BodyCompact01))
             .text_color(text)
             .bg(background)
             .border_1()
@@ -1037,6 +1053,7 @@ impl RenderOnce for Button {
                 .justify_center()
                 .when_some(icon, |this, icon| this.child(icon));
         } else {
+            let inline_aligned = !self.leading.is_empty() || self.label_style.is_some();
             button = button
                 .map(|this| match self.flex_share {
                     // `flex: <weight>; min-width: 0; max-width: none`.
@@ -1048,12 +1065,19 @@ impl RenderOnce for Button {
                     None if self.full_width => this.w_full(),
                     None => this.max_w(rem(320.)),
                 })
-                // Base centers its content; Carbon's label starts at the padding box.
+                // Base centers its content; Carbon's label starts at the padding box
+                // unless inline leading adornments / custom code style center it.
                 .justify_start()
-                .items_start()
-                .pt(rem(geometry.padding_top))
+                .map(|this| {
+                    if inline_aligned {
+                        this.items_center().gap(rem(8.))
+                    } else {
+                        this.items_start().pt(rem(geometry.padding_top))
+                    }
+                })
                 .pl(rem(geometry.padding_left))
                 .pr(rem(geometry.padding_right))
+                .children(std::mem::take(&mut self.leading))
                 .map(|this| {
                     if wrap_label {
                         this.min_w_0()
