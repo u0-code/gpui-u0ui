@@ -1,8 +1,6 @@
-//! Carbon `ComboButton` floats its menu as `MenuButton` does: centred under
-//! the combo (`menuAlignment="bottom"`) and as wide as it within the menu's
-//! 10rem to 18rem. Under the 144px "Commit" combo (lg) the menu is 160px,
-//! from 8px before the combo to 8px past it, even when the combo sits in a
-//! column that stretches its children (design review FP2, item 2).
+//! `ComboButton` floats its menu aligned to the combo's start edge and
+//! matching the combo's own width (144px for the `lg` "Commit" combo), even
+//! when the combo sits in a column that stretches its children.
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Context, ElementId, Entity, InteractiveElement as _,
@@ -114,22 +112,26 @@ fn open_menu(window: AnyWindowHandle, cx: &mut TestAppContext) -> (f32, f32) {
 }
 
 #[gpui_kit::test]
-fn the_menu_starts_8px_before_the_combo(cx: &mut TestAppContext) {
+fn the_menu_aligns_to_the_combo_start_edge(cx: &mut TestAppContext) {
     let (window, page) = open(cx);
     wait(window, cx);
     let (end, row) = open_menu(window, cx);
-    // The combo is 144px (111 + 1 + 32): it starts at end − 144, the menu
-    // 8px before that. 6px before the combo is inside the menu.
+    // The combo is 144px (111 + 1 + 32): it starts at end − 144. 6px before
+    // the combo is outside the menu; 6px inside its start edge hits the row.
     click_page(window, cx, Point::new(px(end - 144. - 6.), px(row)));
+    assert_eq!(ran(&page, cx), None);
+
+    let (end, row) = open_menu(window, cx);
+    click_page(window, cx, Point::new(px(end - 144. + 6.), px(row)));
     assert_eq!(ran(&page, cx), Some("Commit & push"));
 }
 
 #[gpui_kit::test]
-fn the_menu_is_160px_not_the_row_width(cx: &mut TestAppContext) {
+fn the_menu_matches_the_combo_width_not_the_row_width(cx: &mut TestAppContext) {
     let (window, page) = open(cx);
     wait(window, cx);
     let (end, row) = open_menu(window, cx);
-    // The menu ends 8px past the combo: 12px past it is outside.
-    click_page(window, cx, Point::new(px(end + 12.), px(row)));
+    // The menu ends at the combo's end edge: 4px past it is outside.
+    click_page(window, cx, Point::new(px(end + 4.), px(row)));
     assert_eq!(ran(&page, cx), None);
 }
