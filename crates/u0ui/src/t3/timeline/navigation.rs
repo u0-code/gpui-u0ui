@@ -57,6 +57,7 @@ type JumpHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub struct ThreadFindBar {
     id: ElementId,
     query: SharedString,
+    input: Option<gpui_kit::Entity<InputState>>,
     current: usize,
     total: usize,
     texts: FindTexts,
@@ -72,6 +73,7 @@ impl ThreadFindBar {
         Self {
             id: id.into(),
             query: query.into(),
+            input: None,
             current: 0,
             total: 0,
             texts: FindTexts::default(),
@@ -80,6 +82,13 @@ impl ThreadFindBar {
             on_previous: None,
             on_query: None,
         }
+    }
+
+    /// Bind an externally owned [`InputState`] so callers can focus or update
+    /// the find field programmatically (`⌘F`, `⌘E`, `Escape`).
+    pub fn input(mut self, input: &gpui_kit::Entity<InputState>) -> Self {
+        self.input = Some(input.clone());
+        self
     }
 
     /// `current` of `total` matches.
@@ -127,12 +136,14 @@ impl RenderOnce for ThreadFindBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id.clone();
         let seed = self.query.clone();
-        let state = window
-            .use_keyed_state((id.clone(), "input"), cx, move |window, cx| {
-                cx.new(|cx| InputState::new(window, cx).default_value(seed))
-            })
-            .read(cx)
-            .clone();
+        let state = self.input.unwrap_or_else(|| {
+            window
+                .use_keyed_state((id.clone(), "input"), cx, move |window, cx| {
+                    cx.new(|cx| InputState::new(window, cx).default_value(seed))
+                })
+                .read(cx)
+                .clone()
+        });
         let query = state.read(cx).value().to_string();
         if let Some(f) = self.on_query.clone() {
             let last = window.use_keyed_state((id.clone(), "last"), cx, |_, _| query.clone());
