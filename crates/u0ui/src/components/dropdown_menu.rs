@@ -481,18 +481,18 @@ mod tests {
     }
 
     #[test]
-    fn menu_button_menu_is_as_wide_as_its_trigger_within_carbon_bounds() {
+    fn menu_button_menu_matches_trigger_width() {
         let with_icons = [
             MenuItem::item("MacBook Pro").icon(CarbonIcon::Laptop),
             MenuItem::divider(),
             MenuItem::item("Add to another machine").icon(CarbonIcon::Add),
         ];
-        // The BranchToolbar "MacBook Pro" trigger (140px): 12rem, so
-        // "Add to another machine" ellipsizes rather than widening it.
-        assert_eq!(menu::button_menu_width(&with_icons, 140.4), 192.);
+        assert_eq!(menu::button_menu_width(&with_icons, 140.4), 140.4);
+        assert_eq!(menu::button_menu_width(&with_icons, 0.), 192.);
         let plain = [MenuItem::item("main"), MenuItem::item("develop")];
-        assert_eq!(menu::button_menu_width(&plain, 88.), 160.);
+        assert_eq!(menu::button_menu_width(&plain, 88.), 88.);
+        assert_eq!(menu::button_menu_width(&plain, 0.), 160.);
         assert_eq!(menu::button_menu_width(&plain, 220.), 220.);
-        assert_eq!(menu::button_menu_width(&plain, 400.), 288.);
+        assert_eq!(menu::button_menu_width(&plain, 400.), 400.);
     }
 }

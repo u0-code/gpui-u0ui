@@ -644,17 +644,16 @@ mod tests {
     use crate::{CarbonTheme, theme::color_in};
 
     #[test]
-    fn the_mode_menu_is_a_10rem_menu_button_menu() {
-        // A radio group has no icons: under the reference's 103px trigger
-        // the menu is `.cds--menu`'s 10rem, centred (x 3.5 under x 32).
+    fn the_mode_menu_matches_trigger_width() {
         let items = [MenuItem::radio_group(
             "Mode",
             ["Default", "Plan", "Auto-accept edits"].map(SharedString::from),
         )];
         assert_eq!(
             crate::components::menu::button_menu_width(&items, 103.),
-            160.
+            103.
         );
+        assert_eq!(crate::components::menu::button_menu_width(&items, 0.), 160.);
     }
 
     #[test]

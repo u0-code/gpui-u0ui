@@ -698,6 +698,7 @@ pub(crate) struct Menu {
     chain: Chain,
     parent: Option<(FocusHandle, Callback)>,
     min_width: Option<f32>,
+    exact_width: Option<f32>,
     path: String,
     on_key: Option<KeyHook>,
     /// A submenu opened from the keyboard highlights its first enabled item
@@ -725,6 +726,7 @@ impl Menu {
             chain,
             parent: None,
             min_width: None,
+            exact_width: None,
             path: String::new(),
             on_key: None,
             focus_first: None,
@@ -744,6 +746,11 @@ impl Menu {
 
     pub fn min_width(mut self, width: Option<f32>) -> Self {
         self.min_width = width;
+        self
+    }
+
+    pub fn exact_width(mut self, width: Option<f32>) -> Self {
+        self.exact_width = width;
         self
     }
 }
@@ -1245,10 +1252,15 @@ impl RenderOnce for Menu {
             .flex()
             .flex_col()
             .py(rem(geometry.padding_block))
-            .min_w(rem(self.min_width.unwrap_or(0.).max(geometry.min_width)))
-            .max_w(rem(geometry.max_width.max(self.min_width.unwrap_or(0.))))
-            .when(with_details, |this| {
-                this.w(rem(geometry.max_width.max(self.min_width.unwrap_or(0.))))
+            .when_some(self.exact_width, |this, w| {
+                this.w(rem(w)).min_w(rem(w)).max_w(rem(w))
+            })
+            .when(self.exact_width.is_none(), |this| {
+                this.min_w(rem(self.min_width.unwrap_or(0.).max(geometry.min_width)))
+                    .max_w(rem(geometry.max_width.max(self.min_width.unwrap_or(0.))))
+                    .when(with_details, |this| {
+                        this.w(rem(geometry.max_width.max(self.min_width.unwrap_or(0.))))
+                    })
             })
             .bg(look.background)
             .shadow(overlay::floating_shadow())
@@ -1314,6 +1326,17 @@ pub(crate) fn menu_surface_returning(
     id: &ElementId,
     spec: MenuSpec,
     return_to: Option<FocusHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    menu_surface_sized(id, spec, return_to, None, window, cx)
+}
+
+fn menu_surface_sized(
+    id: &ElementId,
+    spec: MenuSpec,
+    return_to: Option<FocusHandle>,
+    exact_width: Option<f32>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
@@ -1388,7 +1411,8 @@ pub(crate) fn menu_surface_returning(
     let mut menu = Menu::new((id.clone(), "menu"), spec.items, focus, chain)
         .size(spec.size)
         .label(spec.label)
-        .min_width(spec.min_width);
+        .min_width(spec.min_width)
+        .exact_width(exact_width);
     menu.on_key = spec.on_unhandled_key;
     menu.opening = Some(fresh);
     let take_focus = {
@@ -1543,18 +1567,18 @@ pub(crate) fn anchored_button_menu(
 }
 
 /// The width (px at the 16px root size) of a `MenuButton` menu of `items`
-/// under a `trigger_width` trigger: the trigger's width between `10rem` (or
-/// `12rem` with icons) and `18rem`.
+/// under a `trigger_width` trigger: matches the trigger's own width once
+/// measured, falling back to the Carbon menu minimum before first layout.
 pub fn button_menu_width(items: &[MenuItem], trigger_width: f32) -> f32 {
+    if trigger_width > 0. {
+        return trigger_width;
+    }
     let mut rows = Vec::new();
     flatten(items, "", &HashMap::new(), &mut rows);
     let with_icons = rows
         .iter()
         .any(|r| matches!(r, Row::Entry { icon: Some(_), .. }));
-    let geometry = MenuGeometry::of(with_icons);
-    trigger_width
-        .min(geometry.max_width)
-        .max(geometry.min_width)
+    MenuGeometry::of(with_icons).min_width
 }
 
 /// Where an anchored menu sits against its trigger, beyond the anchor.
@@ -1629,9 +1653,7 @@ fn anchored_menu_impl(
         .child(anchor.measure_trigger());
     let side = anchor.place_measured(window);
     let popup = gpui_kit::base::Popup::new((id.clone(), "popup"), trigger)
-        .anchor(if centered_width.is_some() {
-            side.anchor_center()
-        } else if end {
+        .anchor(if end {
             side.anchor_end()
         } else {
             side.anchor()
@@ -1645,14 +1667,7 @@ fn anchored_menu_impl(
                 .pl(gpui_kit::px(-offset.dx))
         })
         .offset(gpui_kit::px(offset.gap));
-    let surface =
-        menu_surface_returning(id, spec, return_to, window, cx).map(
-            |surface| match centered_width {
-                // The menu stretches to the fixed width (its own min/max agree).
-                Some(width) => div().w(rem(width)).child(surface).into_any_element(),
-                None => surface,
-            },
-        );
+    let surface = menu_surface_sized(id, spec, return_to, centered_width, window, cx);
     // The caret points at the trigger from the menu's top edge; a menu
     // flipped above its trigger has none.
     let surface = surface.map(|surface| {
