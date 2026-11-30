@@ -577,11 +577,7 @@ impl RenderOnce for Select {
             .when(open || progress > 0., |this| {
                 let selected_flags: Vec<bool> =
                     (0..items.len()).map(|i| Some(i) == selected).collect();
-                let menu_width = if inline {
-                    anchor.width().clamp(18. * 16., 30. * 16.)
-                } else {
-                    anchor.width()
-                };
+                let menu_width = anchor.width();
                 this.content(list_box::menu(
                     Menu {
                         id: id.clone(),
